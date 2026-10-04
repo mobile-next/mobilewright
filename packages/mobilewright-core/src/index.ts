@@ -1,4 +1,4 @@
-export { Locator, LocatorError, type FillOptions, type LocatorOptions, type ScrollIntoViewOptions, type StepFn } from './locator.js';
+export { Locator, LocatorError, StrictModeViolationError, type FillOptions, type LocatorOptions, type ScrollIntoViewOptions, type StepFn } from './locator.js';
 export { WebViewLocator } from './webview-locator.js';
 export { Screen, type GetByWebViewOptions, type DialogPredicate, type WaitForDialogOptions } from './screen.js';
 export { Keyboard } from './keyboard.js';
@@ -8,6 +8,6 @@ export { App } from './app.js';
 export { MobileWebViewPage, MobileWebViewPage as Page } from './page.js';
 export { MobileWebViewLocator, MobileWebViewLocator as WebLocator, MobileWebViewFrameLocator, type WebViewNativeInput } from './web-locator.js';
 export { expect, ExpectError, setSoftFailureHandler, setDefaultStepFn, type ExpectOptions, type ExpectTextOptions, type SoftFailureHandler } from './expect.js';
-export { queryAll, ROLE_TYPE_MAP, bareTypeName, type LocatorStrategy, type Role } from './query-engine.js';
+export { queryAll, describeStrategy, ROLE_TYPE_MAP, bareTypeName, type LocatorStrategy, type Role } from './query-engine.js';
 export { sleep } from './sleep.js';
 export type { HardwareButton } from '@mobilewright/protocol';
