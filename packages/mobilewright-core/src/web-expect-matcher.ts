@@ -1,12 +1,11 @@
 // Builds the calling convention for Playwright's injected expect() matcher.
 // Verified against playwright-core 1.63.0 - 1.65.1: injected.expect(element, params,
 // elements, frameVisible) returns { matches, received }; pass = matches !== isNot.
-// frameVisible (added in 1.64, ignored before) must be true, or every element
-// reads as hidden. Passing true keeps the pre-1.64 behavior. The injected
+// See FRAME_IS_VISIBLE for frameVisible. The injected
 // matcher requires an element, so a selector that matches nothing is decided
 // here (missingElementVerdict), as playwright-core does in Frame._expectInternal.
 
-import { scopedEngineExpr } from './playwright-engine.js';
+import { FRAME_IS_VISIBLE, scopedEngineExpr } from './playwright-engine.js';
 
 export interface ExpectedTextValue {
   string?: string;
@@ -79,13 +78,13 @@ export function buildExpectEvaluate(selector: string, params: FrameExpectParams)
     const is = ${is};
     const elements = is.querySelectorAll(is.parseSelector(${sel}), ${doc});
     ${missingElementGuard}
-    const r = await is.expect(elements[0], ${opts}, elements, true);
+    const r = await is.expect(elements[0], ${opts}, elements, ${FRAME_IS_VISIBLE});
     return { matches: r.matches, received: r.received };
   })()`;
   // A missing iframe means no element matches: array matchers still judge the
   // empty list (toHaveCount(0) passes), single-element matchers resolve to null.
   const frameMissing = isArray
-    ? `(async () => { const r = await window.__mwInjected.expect(undefined, ${opts}, [], true); return { matches: r.matches, received: r.received }; })()`
+    ? `(async () => { const r = await window.__mwInjected.expect(undefined, ${opts}, [], ${FRAME_IS_VISIBLE}); return { matches: r.matches, received: r.received }; })()`
     : 'null';
   return scopedEngineExpr(selector, evaluate, frameMissing);
 }

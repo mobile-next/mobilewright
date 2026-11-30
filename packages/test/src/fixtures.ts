@@ -1,4 +1,12 @@
-import { test as base, type TestInfo } from '@playwright/test';
+import {
+  test as playwrightTest,
+  type TestInfo,
+  type TestType,
+  type PlaywrightTestArgs,
+  type PlaywrightTestOptions,
+  type PlaywrightWorkerArgs,
+  type PlaywrightWorkerOptions,
+} from '@playwright/test';
 import { createWriteStream } from 'node:fs';
 import { mkdir, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
@@ -32,6 +40,11 @@ import {
 } from './fixture-helpers.js';
 
 const debug = createDebug('mw:test:fixtures');
+
+// Playwright 1.64 added a `screen` option (the browser's screen size). Mobilewright's
+// `screen` fixture replaces it, so the base we extend leaves Playwright's out.
+type PlaywrightTestFixturesWithoutScreen = Omit<PlaywrightTestArgs & PlaywrightTestOptions, 'screen'>;
+const base: TestType<PlaywrightTestFixturesWithoutScreen, PlaywrightWorkerArgs & PlaywrightWorkerOptions> = playwrightTest;
 
 function createStepFn(): StepFn {
   return (title, fn, location) => (base.step as any)(title, fn, { location });

@@ -22,6 +22,11 @@ import {
 
 export { INJECTED_SOURCE };
 export const TEST_ID_ATTR = 'data-testid';
+
+// The frameVisible argument of the injected engine's elementState(),
+// checkElementStates() and expect(). Playwright 1.64 added it: without it every
+// element reads as hidden. Engines before 1.64 ignore it.
+export const FRAME_IS_VISIBLE = 'true';
 export {
   getByRoleSelector,
   getByTextSelector,

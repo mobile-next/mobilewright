@@ -23,7 +23,6 @@ test.describe('web-expect-matcher', () => {
 
   // Playwright 1.64 added a frameVisible argument; without it every element reads as hidden.
   test('buildExpectEvaluate tells the engine the frame is visible', () => {
-    playwrightExpect(evaluateFor('to.be.visible')).toContain('is.expect(elements[0], ');
     playwrightExpect(evaluateFor('to.be.visible')).toMatch(/is\.expect\(elements\[0\], .*, elements, true\)/);
   });
 
