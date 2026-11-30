@@ -1,5 +1,9 @@
 import { test, expect } from './fixtures.js';
 
+// Playwright 1.64+ asks for its own `screen` option in every test, and ours
+// replaces it, so a plain test would allocate a device. This test needs none.
+test.use({ screen: async ({}, use) => { await use(undefined as never); } });
+
 // A soft failure marks the test failed, so each test undoes that once it has
 // inspected what the runner recorded.
 function takeRecordedErrors(): { message?: string }[] {

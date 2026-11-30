@@ -31,8 +31,13 @@
   "dependencies": {
     "@mobilewright/core": "^0.0.1",
     "@mobilewright/protocol": "^0.0.1",
-    "@playwright/test": "1.63.0",
     "debug": "^4.4.3",
     "mobilewright": "^0.0.1"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.63.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.1"
   }
 }
