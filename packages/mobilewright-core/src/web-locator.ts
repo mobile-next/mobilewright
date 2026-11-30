@@ -16,6 +16,7 @@ import {
   TEST_ID_ATTR,
   evaluateWithEngine,
   scopedEngineExpr,
+  FRAME_IS_VISIBLE,
 } from './playwright-engine.js';
 import { buildExpectEvaluate, missingElementVerdict, type FrameExpectParams, type ExpectResult, type ExpectedTextValue } from './web-expect-matcher.js';
 
@@ -206,7 +207,7 @@ export class MobileWebViewLocator {
   private async readElementState(state: 'enabled' | 'checked', timeout: number, what: string): Promise<boolean> {
     const stateArg = JSON.stringify(state);
     const js = this.scoped(
-      (is, doc, sel) => `(() => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return null; } return is.elementState(el, ${stateArg}).matches; })()`,
+      (is, doc, sel) => `(() => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return null; } return is.elementState(el, ${stateArg}, ${FRAME_IS_VISIBLE}).matches; })()`,
       'null',
     );
     let result = false;
@@ -317,7 +318,7 @@ export class MobileWebViewLocator {
 
   async isVisible(opts?: { timeout?: number }): Promise<boolean> {
     const js = this.scoped(
-      (is, doc, sel) => `(() => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return false; } return is.elementState(el, 'visible').matches; })()`,
+      (is, doc, sel) => `(() => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return false; } return is.elementState(el, 'visible', ${FRAME_IS_VISIBLE}).matches; })()`,
       'false',
     );
     return this.pollBoolean(js, opts?.timeout ?? DEFAULT_TIMEOUT, 'visible');
@@ -537,7 +538,7 @@ export class MobileWebViewLocator {
   private async pollActionable(states: string[], timeout: number): Promise<void> {
     const list = JSON.stringify(states);
     const js = this.scoped(
-      (is, doc, sel) => `(async () => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return false; } const missing = await is.checkElementStates(el, ${list}); return missing === undefined; })()`,
+      (is, doc, sel) => `(async () => { const is = ${is}; const el = is.querySelector(is.parseSelector(${sel}), ${doc}, true); if (!el) { return false; } const missing = await is.checkElementStates(el, ${list}, ${FRAME_IS_VISIBLE}); return missing === undefined; })()`,
       'false',
     );
     await retryUntil(

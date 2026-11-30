@@ -21,6 +21,11 @@ test.describe('web-expect-matcher', () => {
     playwrightExpect(textValue(/hi/i)).toEqual({ regexSource: 'hi', regexFlags: 'i' });
   });
 
+  // Playwright 1.64 added a frameVisible argument; without it every element reads as hidden.
+  test('buildExpectEvaluate tells the engine the frame is visible', () => {
+    playwrightExpect(evaluateFor('to.be.visible')).toMatch(/is\.expect\(elements\[0\], .*, elements, true\)/);
+  });
+
   test('buildExpectEvaluate calls window.__mwInjected.expect with the params', () => {
     const params: FrameExpectParams = { expression: 'to.have.text', expectedText: [textValue('Hi')], isNot: false, timeout: 0 };
     const js = buildExpectEvaluate('.btn', params);

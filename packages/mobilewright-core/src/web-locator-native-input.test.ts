@@ -63,7 +63,7 @@ test.describe('MobileWebViewLocator.tap()', () => {
   test('waits until the element is visible, enabled and stable', async () => {
     const { page, evaluateCalls } = fakeField();
     await page.locator('button').tap();
-    playwrightExpect(evaluateCalls[0]).toContain('checkElementStates(el, ["visible","enabled","stable"])');
+    playwrightExpect(evaluateCalls[0]).toContain('checkElementStates(el, ["visible","enabled","stable"], true)');
   });
 
   test('without device input it fails clearly instead of faking a click', async () => {

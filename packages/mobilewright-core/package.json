@@ -30,7 +30,9 @@
   ],
   "dependencies": {
     "@mobilewright/protocol": "^0.0.1",
-    "debug": "^4.4.3",
-    "playwright-core": "1.63.0"
+    "debug": "^4.4.3"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
   }
 }

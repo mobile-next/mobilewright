@@ -584,3 +584,28 @@ test.describe('_expect on a missing element', () => {
     playwrightExpect(evaluateCalls).toHaveLength(1);
   });
 });
+
+// ─── Engine calling convention ────────────────────────────────
+
+// Playwright 1.64 added a frameVisible argument to the injected engine's
+// elementState() and checkElementStates(). Without it every element reads as
+// hidden, so each state call must pass true.
+test.describe('state checks tell the engine the frame is visible', () => {
+  async function scriptsSentBy(action: (loc: WebLocator) => Promise<unknown>): Promise<string> {
+    const { session, evaluateCalls } = sessionAlwaysReturning(true);
+    await action(new WebLocator(session, '.btn'));
+    return evaluateCalls.join('\n');
+  }
+
+  test('isVisible()', async () => {
+    playwrightExpect(await scriptsSentBy(loc => loc.isVisible({ timeout: 0 }))).toContain('is.elementState(el, \'visible\', true)');
+  });
+
+  test('isEnabled()', async () => {
+    playwrightExpect(await scriptsSentBy(loc => loc.isEnabled({ timeout: 0 }))).toContain('is.elementState(el, "enabled", true)');
+  });
+
+  test('click() actionability check', async () => {
+    playwrightExpect(await scriptsSentBy(loc => loc.click({ timeout: 0 }))).toContain('is.checkElementStates(el, ["visible","enabled"], true)');
+  });
+});
