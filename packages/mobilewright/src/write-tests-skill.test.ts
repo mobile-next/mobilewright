@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // Plugin marketplaces install this skill from the repo, and other tools read it from the
 // installed npm package, so it must stay packed, exported and reachable from every marketplace.
@@ -65,7 +65,7 @@ function resolveSkillThroughPackageExports(): string {
 function pluginDirectoryOf(marketplaceFile: string): string {
   const plugin = readJson<Marketplace>(REPO_ROOT + marketplaceFile).plugins[0];
   const source = typeof plugin.source === 'string' ? plugin.source : plugin.source.path;
-  return fileURLToPath(new URL(source + '/', new URL('file://' + REPO_ROOT)));
+  return fileURLToPath(new URL(source + '/', pathToFileURL(REPO_ROOT)));
 }
 
 function skillFrontmatter(): Record<string, string> {

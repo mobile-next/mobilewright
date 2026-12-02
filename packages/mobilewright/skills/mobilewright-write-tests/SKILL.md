@@ -22,7 +22,7 @@ The outcome:
 
 Check the repository with your own file tools before writing anything.
 
-1. **Existing Mobilewright suite.** Look for `mobilewright.config.ts`, `.js`, `.mjs` or `.cjs`, and for test files that import from `@mobilewright/test` or `mobilewright`. If you find either, go to section 4.
+1. **Existing Mobilewright suite.** Look for `mobilewright.config.ts`, `.js`, `.mts`, `.mjs`, `.cts` or `.cjs`, and for test files that import from `@mobilewright/test` or `mobilewright`. If you find either, go to section 4.
 2. **Other UI test frameworks.** Look for:
    - XCUITest: `*UITests` targets or directories,
    - Espresso: `androidTest/` directories,
@@ -120,9 +120,9 @@ Locator actions: `tap()`, `doubleTap()`, `longPress()`, `fill(text)`, `fill(secr
 
 ## 6. App state
 
-Tests assume the app starts with no data on the device. Don't call `app.clearData()` or `device.clearAppData()`, and don't uninstall or reinstall the app.
+Tests assume each device starts the run with no app data. In CI on Mobile Next Cloud this holds: every run gets a cleaned device, and the app is installed from `installApps`. On a local device it doesn't hold: the device you explored with keeps the app's data, so the user must prepare it (section 8). Don't call `app.clearData()` or `device.clearAppData()`, and don't uninstall or reinstall the app yourself.
 
-Known limitation: Mobilewright reuses a device for several tests in a run and installs the app only once. Only the first test on each device starts with no app data. A first-launch flow (onboarding, permission prompts, a first-run tutorial) is reliable only as the first test a device runs. Decide how to structure the tests around this. If the tests cover a first-launch flow, tell the user about the limitation in your final message.
+Known limitation: Mobilewright reuses a device for several tests in a run and installs the app only once. Only the first test on each device starts with no app data, and only if the device started the run without it. A first-launch flow (onboarding, permission prompts, a first-run tutorial) is reliable only as the first test a device runs. Decide how to structure the tests around this. If the tests cover a first-launch flow, tell the user about the limitation in your final message.
 
 ## 7. Secrets and logins
 
@@ -144,7 +144,7 @@ npx mobilewright test login.test.ts
 
 All three runs must pass. A test that passes only sometimes isn't done.
 
-A first-launch test (section 6) needs a device without app data on every run, and you must not clear it yourself. Before each of its three runs, ask the user to delete the app from the device, and wait until they confirm. Run first-launch test files on their own, not together with other test files.
+A first-launch test (section 6) needs a device without app data on every run, and you must not clear it yourself. Before each of its three runs, ask the user to delete the app from the device and install it again without opening it, and wait until they confirm. The local config has no `installApps`, so Mobilewright launches the installed app and fails if it is missing. Run first-launch test files on their own, not together with other test files.
 
 If a test fails because the app behaves wrongly, don't change the assertion to match the app. Report it to the user as a probable bug, with the step, the expected result and the actual result.
 
@@ -279,7 +279,7 @@ End with this checklist:
 | --- | --- |
 | Tapping coordinates, or using a Mobile MCP `ref` | `getByTestId`, then `getByText` / `getByLabel`, then `getByRole` (section 5) |
 | Changing an assertion until the test passes | Report a probable app bug (section 8) |
-| Calling `app.clearData()` or `clearAppData()`, uninstalling or reinstalling the app | Ask the user to delete the app (section 8) |
+| Calling `app.clearData()` or `clearAppData()`, uninstalling or reinstalling the app | Ask the user to delete the app and install it again (section 8) |
 | Hardcoding a password, or writing it to `.env` | Read it from `process.env` (section 7) |
 | `fill(password)` without `mask` | `fill(password, { mask: true })` (section 7) |
 | `npx mobilewright test --reporter ...` in CI | Set `reporter` in the config; the flag drops the Mobile Next upload |
