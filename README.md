@@ -117,6 +117,24 @@ npx mobilewright show-report
 
 [Writing tests](https://mobilewright.dev/docs/getting-started/writing-tests) · [Running tests](https://mobilewright.dev/docs/getting-started/running-tests) · [Configuration](https://mobilewright.dev/docs/test/configuration) · [Fixtures](https://mobilewright.dev/docs/test/fixtures) · [CI setup](https://mobilewright.dev/docs/getting-started/ci)
 
+### Write tests with a coding agent
+
+The `mobilewright-write-tests` skill teaches an agent to turn an app flow into Mobilewright tests that match your project, and to run them in GitHub Actions. Install it as a plugin:
+
+```bash
+# Claude Code
+claude plugin marketplace add mobile-next/mobilewright
+claude plugin install mobilewright@mobilewright
+
+# Codex
+codex plugin marketplace add mobile-next/mobilewright
+codex plugin add mobilewright@mobilewright
+```
+
+In Cursor, copy `packages/mobilewright` into `~/.cursor/plugins/local/mobilewright`, then run **Developer: Reload Window**.
+
+The skill also ships in the npm package, at `mobilewright/skills/mobilewright-write-tests/SKILL.md`, for tools that read it from the installed package.
+
 ## Mobilewright CLI
 
 `mobilewright-cli` lets coding agents such as Claude Code, Codex, and Cursor control mobile devices through shell commands. It returns compact accessibility snapshots with element references, and prints the corresponding Mobilewright code after actions so an explored flow can become a test.
