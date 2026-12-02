@@ -9,6 +9,9 @@ hide_table_of_contents: true
 
 ## [1.0.0] (2026-12-02)
 * Bumping up major version, Mobilewright is STABLE. Big THANKS to over 70 contributors!
+* Feat: support playwright >=1.63.0 as a peer dependency ([#474](https://github.com/mobile-next/mobilewright/pull/474))
+* Feat: mobilewright-write-tests agent skill, as a plugin and in the npm package ([#451](https://github.com/mobile-next/mobilewright/pull/451))
+* Fix: update ws to fix a high-severity memory exhaustion advisory (GHSA-37g9-w4hg-h9qr) ([#475](https://github.com/mobile-next/mobilewright/pull/475))
 
 ## [0.0.73] (2026-11-30)
 * Chore: upgrade mobilecli to 1.0.25 ([#472](https://github.com/mobile-next/mobilewright/pull/472))
