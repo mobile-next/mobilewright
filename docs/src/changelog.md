@@ -7,6 +7,9 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.0.0] (2026-12-02)
+* Bumping up major version, Mobilewright is STABLE. Big THANKS to over 70 contributors!
+
 ## [0.0.73] (2026-11-30)
 * Chore: upgrade mobilecli to 1.0.25 ([#472](https://github.com/mobile-next/mobilewright/pull/472))
 * Feat(Android): screen recording on real Android devices has no 180-second cap, and the files are about 5 times smaller ([mobilecli#608](https://github.com/mobile-next/mobilecli/pull/608))
