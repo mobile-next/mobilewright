@@ -294,3 +294,36 @@ test.describe('Device.app', () => {
     await expect(device.app('com.test').clearData()).rejects.toThrow('not supported on real iOS devices');
   });
 });
+
+// A driver written before fill() was added, such as BrowserStack's: it clears and types instead.
+function createLegacyDriverRecordingCalls(calls: string[]): MobilewrightDriver {
+  const withoutFill: Partial<MobilewrightDriver> = createMockDriver({ width: 390, height: 844, scale: 3 });
+  delete withoutFill.fill;
+  const legacy = {
+    ...withoutFill,
+    clearText: async () => { calls.push('clearText'); },
+    typeText: async (text: string) => { calls.push(`typeText:${text}`); },
+  };
+  // ponytail: plain JS drivers reach Device without fill(), only a cast models that in TypeScript
+  return legacy as unknown as MobilewrightDriver;
+}
+
+test.describe('Device with a driver that has no fill()', () => {
+  test('fill clears the field and types the text', async () => {
+    const calls: string[] = [];
+    const device = new Device(createLegacyDriverRecordingCalls(calls));
+
+    await device.driver.fill('hello');
+
+    expect(calls).toEqual(['clearText', 'typeText:hello']);
+  });
+
+  test('fill with empty text only clears the field', async () => {
+    const calls: string[] = [];
+    const device = new Device(createLegacyDriverRecordingCalls(calls));
+
+    await device.driver.fill('');
+
+    expect(calls).toEqual(['clearText']);
+  });
+});
