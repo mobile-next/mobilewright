@@ -19,6 +19,12 @@ import type { LocatorOptions, StepFn } from './locator.js';
 import { runStep } from './stackTrace.js';
 import { retryUntil } from './poll.js';
 
+// Drivers written before fill() was added, such as BrowserStack's, clear and type instead.
+type DriverMaybeWithoutFill = Omit<MobilewrightDriver, 'fill'> & {
+  fill?: MobilewrightDriver['fill'];
+  clearText?: () => Promise<void>;
+};
+
 const debug = createDebug('mw:device');
 
 const LAUNCH_APP_TIMEOUT = 20_000;
@@ -50,6 +56,7 @@ export class Device {
   private readonly opts: DeviceOptions;
 
   constructor(driver: MobilewrightDriver, opts: DeviceOptions = {}) {
+    polyfillFill(driver);
     this.driver = driver;
     this.opts = opts;
   }
@@ -245,4 +252,18 @@ export class Device {
   async stopRecording(): Promise<RecordingResult> {
     return this.driver.stopRecording();
   }
+}
+
+/** Give a driver without fill() one built from clearText() and typeText(). */
+function polyfillFill(driver: DriverMaybeWithoutFill): void {
+  const clearText = driver.clearText;
+  if (driver.fill !== undefined || clearText === undefined) {
+    return;
+  }
+  driver.fill = async (text: string) => {
+    await clearText.call(driver);
+    if (text !== '') {
+      await driver.typeText(text);
+    }
+  };
 }
