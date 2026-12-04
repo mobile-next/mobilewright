@@ -80,7 +80,11 @@ await screen.getByText('Delete account').tap();
 | Option | Default | Description |
 | --- | --- | --- |
 | `maxSwipes` | `10` | Give up after this many swipe attempts |
-| `direction` | `'up'` | Swipe direction while searching — `'up'` scrolls content down, `'down'` scrolls content up |
+| `direction` | `'up'` | Swipe direction while the element is not in the view hierarchy — `'up'` scrolls content down, `'down'` scrolls content up |
+
+While the element is not in the hierarchy, each swipe moves the page less than a screen, so the element can't cross the whole screen between two reads of the hierarchy. Once it is in the hierarchy, each swipe heads towards it: a fast swipe while it is more than two screens away, then a drag that holds still before lifting, so the page stops where the finger stops. The drags aim for the middle of the screen. If a swipe brought the element in at an edge, where a header or tab bar may cover it, one more drag centers it. An element already in view is left where it is. If a swipe carries the element off the far edge of the screen, the next one turns back.
+
+iOS lists nothing above the screen, so pass `direction: 'down'` for an element above the screen that has not been seen yet. A list that has rows only for what is on screen, such as a UIKit table, is therefore searched less than a screen per swipe: raise `maxSwipes` for a row far down a long list.
 
 ## Screen actions
 
