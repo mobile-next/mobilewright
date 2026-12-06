@@ -7,6 +7,11 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.0.1] (2026-12-06)
+* Fix: polyfill `fill()` with `clearText()` and `typeText()` for older drivers that lack it ([#478](https://github.com/mobile-next/mobilewright/pull/478))
+* Chore: upgrade mobilecli to 1.0.26 ([#491](https://github.com/mobile-next/mobilewright/pull/491))
+* Feat(iOS): iOS 27 support; the minimum supported iOS version is now 15 ([mobilecli#626](https://github.com/mobile-next/mobilecli/pull/626))
+
 ## [1.0.0] (2026-12-02)
 * Bumping up major version, Mobilewright is STABLE. Big THANKS to over 70 contributors!
 * Feat: support playwright >=1.63.0 as a peer dependency ([#474](https://github.com/mobile-next/mobilewright/pull/474))
