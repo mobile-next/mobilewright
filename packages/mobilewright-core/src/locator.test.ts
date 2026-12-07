@@ -143,6 +143,19 @@ test.describe('Locator', () => {
   ];
 
   test.describe('tap', () => {
+    test('an ambiguous Delete locator rejects without tapping either row', async () => {
+      const driver = createMockDriver([
+        node({ type: 'Button', label: 'Delete', bounds: { x: 10, y: 100, width: 80, height: 40 } }),
+        node({ type: 'Button', label: 'Delete', bounds: { x: 10, y: 200, width: 80, height: 40 } }),
+      ]);
+      const locator = new Locator(driver, { kind: 'label', value: 'Delete' }, { stabilityDelay: 0 });
+
+      const outcome = await locator.tap().catch((error: unknown) => error);
+
+      expect(driver._tracker.tapCalls).toEqual([]);
+      expect(outcome).toBeInstanceOf(LocatorError);
+    });
+
     test('taps at center of matched element', async () => {
       const driver = createMockDriver(hierarchy);
       const locator = new Locator(driver, {
