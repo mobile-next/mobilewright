@@ -118,7 +118,7 @@ interface MobilecliOrientationResponse {
 }
 
 interface MobilecliUIDumpResponse {
-  elements: MobilecliElement[];
+  elements?: MobilecliElement[];
 }
 
 interface MobilecliDevicesResponse {
@@ -450,7 +450,8 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   async getViewHierarchy(): Promise<ViewNode[]> {
     const result = await this.call<MobilecliUIDumpResponse>('device.dump.ui');
-    return result.elements.map(elementToViewNode);
+    const elements = result.elements ?? [];
+    return elements.map(elementToViewNode);
   }
 
   async tap(x: number, y: number): Promise<void> {
