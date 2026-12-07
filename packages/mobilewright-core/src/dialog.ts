@@ -7,7 +7,8 @@ export type DialogHandler = (dialog: Dialog) => unknown | Promise<unknown>;
 
 // Android AlertDialog buttons: button1 = positive, button2 = negative, button3 = neutral.
 const ALERT_BUTTON_ID = /^android:id\/button[123]$/;
-const ALERT_TITLE_ID = /:id\/alertTitle$/;
+// alertTitle is AlertDialog's own title view; React Native's Alert.alert sets a custom title view, alert_title, instead.
+const ALERT_TITLE_ID = /:id\/(alertTitle|alert_title)$/;
 const ALERT_MESSAGE_ID = 'android:id/message';
 // AlertDialog.setItems(): an action sheet, which the test opened itself and picks an option from with a locator
 const ACTION_SHEET_LIST_ID = /:id\/select_dialog_listview$/;
