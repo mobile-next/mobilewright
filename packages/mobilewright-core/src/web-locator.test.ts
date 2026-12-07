@@ -1,7 +1,8 @@
 import { test, expect as playwrightExpect } from '@playwright/test';
 import type { WebViewSession } from '@mobilewright/protocol';
 import type { StepFn } from './locator.js';
-import { WebLocator, pressKeyScript } from './web-locator.js';
+import { WebLocator } from './web-locator.js';
+import { pressKeyScript } from './web-keyboard.js';
 import { Page } from './page.js';
 import {
   getByRoleSelector,
@@ -16,9 +17,21 @@ import {
 import { fakeWebViewSession } from './fake-webview-session.js';
 
 // The parts of an HTML element that press()'s in-page script reads and writes.
+type FakeFormRoot = { querySelectorAll: (selector: string) => FakeElement[] };
+
+type FakeForm = {
+  requestSubmit: () => void;
+  getRootNode: () => FakeFormRoot;
+};
+
 type FakeElement = {
   tagName: string;
   type?: string;
+  form?: FakeForm;
+  ownerDocument?: FakeFormRoot;
+  disabled?: boolean;
+  matches?: (selector: string) => boolean;
+  click?: () => void;
   value: string;
   readOnly?: boolean;
   isContentEditable?: boolean;
@@ -411,22 +424,10 @@ test.describe('WebLocator.press()', () => {
     return evaluateCalls.find(c => c.includes('KeyboardEvent')) ?? '';
   }
 
-  test('Enter submits the enclosing form when keydown was not prevented', async () => {
-    const js = await pressExpression('Enter');
-    playwrightExpect(js).toContain('requestSubmit');
-    playwrightExpect(js).toContain('defaultPrevented');
-  });
-
-  test('a printable key inserts the character through the native value setter', async () => {
-    const js = await pressExpression('a');
-    playwrightExpect(js).toContain('\'value\')');
-    playwrightExpect(js).toContain('.set.call(el,');
-  });
-
   test('modifier syntax like Shift+Enter is split into modifier flags and the key', async () => {
     const js = await pressExpression('Shift+Enter');
-    playwrightExpect(js).toContain('shiftKey: true');
-    playwrightExpect(js).toContain('key: "Enter"');
+    playwrightExpect(js).toContain('"shiftKey": true');
+    playwrightExpect(js).toContain('"key": "Enter"');
   });
 
   test('the generated in-page script is valid JavaScript', async () => {
@@ -461,14 +462,14 @@ test.describe('WebLocator.press()', () => {
   // Run press()'s in-page script against a fake element, with stand-ins for the DOM event classes.
   function pressOn(el: FakeElement, key: string): FakeElement {
     class FakeEvent { constructor(public type: string, init?: object) { Object.assign(this, init); } }
-    new Function('el', 'KeyboardEvent', 'Event', pressKeyScript(key))(el, FakeEvent, FakeEvent);
+    new Function('el', 'KeyboardEvent', 'Event', 'InputEvent', pressKeyScript(key))(el, FakeEvent, FakeEvent, FakeEvent);
     return el;
   }
 
   test('a trailing + is the key itself, alone or after modifiers', () => {
     playwrightExpect(pressOn(textInput('1'), '+').value).toBe('1+');
     playwrightExpect(pressOn(textInput('1'), 'Shift++').value).toBe('1+');
-    playwrightExpect(pressKeyScript('Shift++')).toContain('shiftKey: true');
+    playwrightExpect(pressKeyScript('Shift++')).toContain('"shiftKey": true');
   });
 
   test('printable keys do not change the value of a checkbox or a read-only field', () => {
@@ -477,6 +478,114 @@ test.describe('WebLocator.press()', () => {
     const readOnly = element({ tagName: 'INPUT', type: 'text', value: 'fixed', readOnly: true });
     playwrightExpect(pressOn(readOnly, 'a').value).toBe('fixed');
     playwrightExpect(pressOn(readOnly, 'Backspace').value).toBe('fixed');
+  });
+
+  test('a printable key replaces the selected text and moves the caret', () => {
+    const input = textInput('abcd', 1);
+    input.selectionEnd = 3;
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('axd');
+    playwrightExpect(input.selectionStart).toBe(2);
+  });
+
+  test('canceling beforeinput preserves the value and skips the input event', () => {
+    const events: string[] = [];
+    const input = textInput('abcd');
+    input.dispatchEvent = (event) => {
+      const type = (event as Event).type;
+      events.push(type);
+      return type !== 'beforeinput';
+    };
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('abcd');
+    playwrightExpect(events).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+  });
+
+  test('a handler that makes the input read-only prevents the edit', () => {
+    const input = textInput('abcd');
+    input.dispatchEvent = (event) => {
+      if ((event as Event).type === 'beforeinput') {
+        input.readOnly = true;
+      }
+      return true;
+    };
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('abcd');
+  });
+
+  function formWithSubmitButton(disabled: boolean) {
+    const submissions: string[] = [];
+    const form: FakeForm = {
+      requestSubmit: () => { submissions.push('form'); },
+      getRootNode: () => input.ownerDocument!,
+    };
+    const button = element({
+      tagName: 'BUTTON',
+      type: 'submit',
+      form,
+      disabled,
+      matches: () => disabled,
+      click: () => { submissions.push('button'); },
+    });
+    const input = textInput('');
+    input.form = form;
+    input.ownerDocument = { querySelectorAll: () => [input, button] };
+    return { input, submissions };
+  }
+
+  test('Enter activates the form’s default submit button', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual(['button']);
+  });
+
+  test('Enter respects a disabled default submit button', () => {
+    const { input, submissions } = formWithSubmitButton(true);
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual([]);
+  });
+
+  test('a keypress handler can cancel Enter submission', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+    input.dispatchEvent = (event) => (event as Event).type !== 'keypress';
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual([]);
+  });
+
+  test('Enter finds a default submit button inside a shadow root', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+    const shadowRoot = input.ownerDocument;
+    input.form!.getRootNode = () => shadowRoot!;
+    input.ownerDocument = { querySelectorAll: () => [] };
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual(['button']);
+  });
+
+  test('canceling Space on keyup leaves a button unclicked', () => {
+    let clicks = 0;
+    const button = element({
+      tagName: 'BUTTON',
+      click: () => { clicks++; },
+      dispatchEvent: (event) => (event as Event).type !== 'keyup',
+    });
+
+    pressOn(button, 'Space');
+
+    playwrightExpect(clicks).toBe(0);
   });
 
   test('Backspace deletes the character before the caret and leaves the caret there', () => {
