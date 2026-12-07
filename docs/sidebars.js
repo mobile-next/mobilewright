@@ -44,6 +44,7 @@ const sidebars = {
         'guides/geolocation',
         'guides/inspector',
         'guides/locators',
+        'guides/migrate-from-appium',
         'guides/mobile-mcp',
         'guides/screenshots',
         'guides/troubleshooting',
