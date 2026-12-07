@@ -477,6 +477,15 @@ test.describe('MobilecliDriver.screenshot()', () => {
   });
 });
 
+test.describe('MobilecliDriver.getViewHierarchy()', () => {
+  test('treats a UI dump without elements as an empty hierarchy', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    recordRpc(driver, { 'device.dump.ui': {} });
+
+    await expect(driver.getViewHierarchy()).resolves.toEqual([]);
+  });
+});
+
 // mobilecli's device.io.tap / device.io.longpress params are Go ints: a
 // fractional coordinate is rejected with "cannot unmarshal number 10.4 into
 // Go struct field IoTapParams.x of type int". tap() already rounds; the other
