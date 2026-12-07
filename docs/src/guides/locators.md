@@ -259,7 +259,7 @@ strict mode violation: getByRole('button') resolved to 2 elements:
 Narrow the locator, or use .first(), .last(), .nth(i) or .filter().
 ```
 
-`count()`, `all()`, `first()`, `last()`, `nth()` and `expect(...).toHaveCount()` are not strict. Native trees often report one control at two levels — an iOS `Button` and the `StaticText` inside it both carry the label — and such an ancestor chain counts as a single element, resolved to the outermost node.
+`count()`, `all()`, `first()`, `last()`, `nth()` and `expect(...).toHaveCount()` are not strict. A text or label locator can match a control and its repeated native caption, such as a button and its unidentifiable, non-interactive `StaticText` child. In that case the action or single-element read uses the control. Distinct nested controls still cause a strict-mode error.
 
 ## Notes and known gaps
 

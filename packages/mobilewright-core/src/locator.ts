@@ -1,5 +1,5 @@
 import type { MobilewrightDriver, ViewNode, Bounds, SwipeDirection, ScreenSize } from '@mobilewright/protocol';
-import { queryAll, matchesRole, describeStrategy, describeNode, collapseAncestorChains, type LocatorStrategy, type Role } from './query-engine.js';
+import { queryAll, matchesRole, describeStrategy, describeNode, collapseRepeatedCaptions, type LocatorStrategy, type Role } from './query-engine.js';
 import { sleep } from './sleep.js';
 import { runStep, typedTextInTitle, type StepLocation } from './stackTrace.js';
 
@@ -223,10 +223,10 @@ export class Locator {
     const deadline = started + effectiveTimeout;
     while (true) {
       const roots = await this.driver.getViewHierarchy();
-      const current = queryAll(roots, this.strategy)[0];
+      const current = this.resolveStrict(roots);
       if (current) {
-        const currentControl = checkableControlOf(current) ?? current;
-        if (isCheckedState(current, currentControl) === checked) {
+        const currentControl = checkableControlOf(current);
+        if (currentControl && isCheckedState(current, currentControl) === checked) {
           return;
         }
       }
@@ -502,11 +502,11 @@ export class Locator {
   /**
    * The single element this locator resolves to in `roots`, or null when none.
    * Playwright strict mode: more than one match is an error, raised at once —
-   * unless the matches are one ancestor chain (a container and its own text
-   * child carrying the same label), which resolves to the outermost node.
+   * except when a text or label search matches a control and its repeated native
+   * caption.
    */
   private resolveStrict(roots: ViewNode[]): ViewNode | null {
-    const elements = collapseAncestorChains(queryAll(roots, this.strategy));
+    const elements = collapseRepeatedCaptions(queryAll(roots, this.strategy), this.strategy);
     if (elements.length <= 1) {
       return elements[0] ?? null;
     }

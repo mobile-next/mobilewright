@@ -22,6 +22,8 @@ export type LocatorStrategy =
   | { kind: 'and'; left: LocatorStrategy; right: LocatorStrategy }
   | { kind: 'or'; left: LocatorStrategy; right: LocatorStrategy };
 
+type CaptionQueryKind = 'text' | 'label';
+
 /**
  * Query all ViewNodes in a tree that match a locator strategy.
  * Returns matching nodes in document order.
@@ -62,21 +64,25 @@ export function queryAll(
       return queryAll(roots, strategy.child);
     }
     const parents = queryAll(roots, strategy.parent);
-    const results: ViewNode[] = [];
+    const results = new Set<ViewNode>();
     for (const parent of parents) {
       // Try tree-based first (works when hierarchy has real children)
       const treeResults = queryAll(parent.children, strategy.child);
       if (treeResults.length > 0) {
-        results.push(...treeResults);
+        for (const node of treeResults) {
+          results.add(node);
+        }
         continue;
       }
       // Bounds fallback: find nodes contained within parent's bounds (flat lists)
       const contained = flattenNodes(roots).filter(
         (n) => n !== parent && isContainedWithin(n.bounds, parent.bounds),
       );
-      results.push(...queryAll(contained, strategy.child));
+      for (const node of queryAll(contained, strategy.child)) {
+        results.add(node);
+      }
     }
-    return results;
+    return [...results];
   }
 
   const results: ViewNode[] = [];
@@ -454,19 +460,67 @@ export function describeNode(node: ViewNode): string {
   return `${node.type} ${JSON.stringify(text)}${id ? ` [${id}]` : ''}`;
 }
 
-/**
- * Collapse matches that sit on one ancestor chain into their outermost node:
- * an iOS Button and the StaticText inside it carry the same label and are one
- * element reported at two levels. `matches` is in document order, so an
- * ancestor always precedes its descendants.
- */
-export function collapseAncestorChains(matches: ViewNode[]): ViewNode[] {
-  const kept: ViewNode[] = [];
-  for (const node of matches) {
-    const insideKept = kept.some((outer) => flattenNodes(outer.children).includes(node));
-    if (!insideKept) {
-      kept.push(node);
+function captionQueryKind(strategy: LocatorStrategy): CaptionQueryKind | null {
+  switch (strategy.kind) {
+    case 'text':
+    case 'label':
+      return strategy.kind;
+    case 'chain':
+      return captionQueryKind(strategy.child);
+    case 'filter':
+      return captionQueryKind(strategy.parent);
+    case 'and':
+    case 'or': {
+      const left = captionQueryKind(strategy.left);
+      return left === captionQueryKind(strategy.right) ? left : null;
+    }
+    default:
+      return null;
+  }
+}
+
+// A text or label query can match both a control's own name and the native
+// caption that repeats it. Only a sole, passive, unkeyed caption is redundant.
+export function collapseRepeatedCaptions(matches: ViewNode[], strategy: LocatorStrategy): ViewNode[] {
+  const kind = captionQueryKind(strategy);
+  if (matches.length < 2 || !kind) {
+    return matches;
+  }
+  const captions = new Set(matches.filter((node) =>
+    matchesRole(node, 'text')
+    && node.children.length === 0 && !node.identifier && !node.resourceId && !node.key && !isClickable(node),
+  ));
+  if (captions.size === 0) {
+    return matches;
+  }
+  const redundant = new Set<ViewNode>();
+  for (const outer of matches) {
+    const name = ownCaption(outer, kind);
+    if (!name || outer.children.length === 0) {
+      continue;
+    }
+    const repeated = ownCaptionDescendants(outer).filter((child) =>
+      captions.has(child) && ownCaption(child, kind) === name,
+    );
+    if (repeated.length === 1) {
+      redundant.add(repeated[0]);
     }
   }
-  return kept;
+  return matches.filter((node) => !redundant.has(node));
+}
+
+const INDEPENDENT_CONTROL_ROLES: readonly Role[] = [
+  'button', 'link', 'tab', 'textfield', 'switch', 'checkbox', 'radio', 'slider', 'combobox',
+];
+
+function ownCaptionDescendants(node: ViewNode): ViewNode[] {
+  return node.children.flatMap((child) =>
+    isClickable(child) || INDEPENDENT_CONTROL_ROLES.some((role) => matchesRole(child, role))
+      ? []
+      : [child, ...ownCaptionDescendants(child)],
+  );
+}
+
+function ownCaption(node: ViewNode, kind: CaptionQueryKind): string | undefined {
+  return kind === 'label' ? node.label : node.text ?? node.label;
 }

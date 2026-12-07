@@ -7,7 +7,8 @@ import type {
   DeviceInfo,
   ScreenshotOptions,
 } from '@mobilewright/protocol';
-import { Locator, LocatorError } from './locator.js';
+import { Locator, LocatorError, StrictModeViolationError } from './locator.js';
+import { expect as mobileExpect } from './expect.js';
 
 function node(
   overrides: Partial<ViewNode> & { type: string },
@@ -796,6 +797,83 @@ test.describe('Locator', () => {
       await expect(twoButtons().waitFor({ state: 'visible' })).rejects.toThrow(/strict mode violation/);
     });
 
+    test('text and value assertions preserve an ambiguity error', async () => {
+      await expect(mobileExpect(twoButtons()).toHaveText('Submit', { timeout: 0 }))
+        .rejects.toThrow(/strict mode violation: .* resolved to 2 elements/);
+      await expect(mobileExpect(twoButtons()).toHaveValue('Submit', { timeout: 0 }))
+        .rejects.toThrow(/strict mode violation: .* resolved to 2 elements/);
+    });
+
+    test('an overlapping chain finds the shared button only once', async () => {
+      const button = node({ type: 'Button', identifier: 'save', label: 'Save' });
+      const innerRow = node({ type: 'Cell', children: [button] });
+      const driver = createMockDriver([node({ type: 'Cell', children: [innerRow] })]);
+      const rows = new Locator(driver, { kind: 'type', value: 'Cell' });
+      const locator = rows.getByTestId('save');
+
+      const count = await locator.count();
+      const text = await locator.getText();
+      expect(count).toBe(1);
+      expect(text).toBe('Save');
+    });
+
+    test('two distinct nested matches remain ambiguous', async () => {
+      const button = node({ type: 'Button', label: 'Delete' });
+      const row = node({ type: 'Cell', label: 'Delete', children: [button] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.tap()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('a caption inside another control remains a distinct match', async () => {
+      const caption = node({ type: 'StaticText', label: 'Delete' });
+      const button = node({ type: 'Button', label: 'Delete item', children: [caption] });
+      const row = node({ type: 'Cell', label: 'Delete', children: [button] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.tap()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('a passive Android text subclass can repeat its parent’s caption', async () => {
+      const caption = node({ type: 'androidx.appcompat.widget.AppCompatTextView', text: 'Save' });
+      const button = node({ type: 'android.widget.Button', text: 'Save', children: [caption] });
+      const locator = new Locator(createMockDriver([button]), { kind: 'text', value: 'Save' });
+
+      const text = await locator.getText();
+      expect(text).toBe('Save');
+    });
+
+    test('an independently identified text child remains a distinct match', async () => {
+      const child = node({ type: 'StaticText', label: 'Delete', identifier: 'caption' });
+      const row = node({ type: 'Cell', label: 'Delete', children: [child] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.getText()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('check does not verify its result against the first of several new matches', async () => {
+      const checkbox = node({ type: 'CheckBox', label: 'Enable', isChecked: false });
+      const driver = createMockDriver([checkbox]);
+      driver.tap = async () => {
+        checkbox.isChecked = true;
+        driver.getViewHierarchy = async () => [checkbox, node({ ...checkbox })];
+      };
+      const locator = new Locator(driver, { kind: 'label', value: 'Enable' });
+
+      await expect(locator.check()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('uncheck does not verify its result against a non-checkable replacement', async () => {
+      const checkbox = node({ type: 'CheckBox', label: 'Enable', isChecked: true });
+      const driver = createMockDriver([checkbox]);
+      driver.tap = async () => {
+        driver.getViewHierarchy = async () => [node({ type: 'StaticText', label: 'Enable' })];
+      };
+      const locator = new Locator(driver, { kind: 'label', value: 'Enable' }, { pollInterval: 1 });
+
+      await expect(locator.uncheck({ timeout: 100 })).rejects.toThrow(/did not change its state/);
+    });
+
     test('count(), all(), first(), last() and nth() are not strict', async () => {
       expect(await twoButtons().count()).toBe(2);
       expect((await twoButtons().all()).length).toBe(2);
@@ -814,6 +892,16 @@ test.describe('Locator', () => {
       await locator.tap();
       // outermost node: the button's centre, not the text's
       expect(driver._tracker.tapCalls).toEqual([[201, 287]]);
+    });
+
+    test('an alternative text locator still resolves a control with a repeated caption', async () => {
+      const caption = node({ type: 'StaticText', label: 'Save' });
+      const driver = createMockDriver([node({ type: 'Button', label: 'Save', children: [caption] })]);
+      const save = new Locator(driver, { kind: 'text', value: 'Save' });
+      const archive = new Locator(driver, { kind: 'text', value: 'Archive' });
+
+      const text = await save.or(archive).getText();
+      expect(text).toBe('Save');
     });
 
     test('two rows that both contain the text are still a violation', async () => {
