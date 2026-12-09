@@ -34,7 +34,7 @@ import type {
   WebViewInfo,
   WebViewSession,
 } from '@mobilewright/protocol';
-import { NoDeviceAvailableError, gestureSequenceToTapActions, osVersionSatisfies, parseOsVersion } from '@mobilewright/protocol';
+import { NoDeviceAvailableError, gestureSequenceToTapActions, osVersionSatisfies, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { resolveMobilecliBinary } from './resolve-binary.js';
 import { ensureAgentInstalled } from './agent.js';
@@ -596,7 +596,8 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
     // iOS/simulator: DeviceKit must be running before the app launches.
     // A getForegroundApp() call here ensures DeviceKit is up first —
     // otherwise its startup minimizes the freshly-launched app.
-    if (this.requireSession().platform === 'ios') {
+    const platform = this.requireSession().platform;
+    if (platform === 'ios') {
       try {
         await this.getForegroundApp();
       } catch {
@@ -607,6 +608,7 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
       bundleId,
       ...(opts?.locales && { locales: opts.locales }),
       ...(opts?.activity && { activity: opts.activity }),
+      ...toMobilecliLaunchParams(platform, opts),
     });
     debug('launched %s', bundleId);
   }

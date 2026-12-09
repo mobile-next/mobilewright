@@ -63,7 +63,19 @@ export interface AppInfo {
   version?: string;
 }
 
-export interface LaunchOptions {
+/** What an app is launched with. Also the shape of `use.launchOptions` in the config. */
+export interface AppLaunchOptions {
+  /**
+   * Values the app reads at launch, the same on both platforms.
+   * iOS: launch arguments (`-key value`), read with `UserDefaults`.
+   * Android: string intent extras, read with `intent.getStringExtra()`.
+   */
+  args?: Record<string, string>;
+  /** Environment variables for the app process. iOS only; ignored on Android. */
+  env?: Record<string, string>;
+}
+
+export interface LaunchOptions extends AppLaunchOptions {
   /** BCP 47 locale tags (e.g. ['fr-FR', 'en-GB']) */
   locales?: string[];
   /** Skip waiting for the launched app to appear in foreground (default: false) */
