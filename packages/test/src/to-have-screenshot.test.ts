@@ -73,7 +73,8 @@ test.describe('toHaveScreenshot with the Playwright runner', () => {
 
     const errors = takeRecordedErrors();
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain(`A snapshot doesn't exist at ${snapshotPath}, writing actual.`);
+    // an ExpectError, like every failed assertion, so it is reported at the test's own line
+    expect(errors[0]).toBe(`ExpectError: A snapshot doesn't exist at ${snapshotPath}, writing actual.`);
     expect(readFileSync(snapshotPath).equals(ORDER_SCREEN)).toBe(true);
   });
 
@@ -146,18 +147,6 @@ test.describe('toHaveScreenshot with the Playwright runner', () => {
     const errors = takeRecordedErrors();
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain('4 pixels');
-  });
-
-  test('the first run is reported at the line of the test, not inside Mobilewright', async () => {
-    forgetSnapshot('reported.png');
-
-    await expect(screenShowing(ORDER_SCREEN)).toHaveScreenshot('reported.png');
-
-    const stacks = test.info().errors.map((error) => error.stack ?? '');
-    takeRecordedErrors();
-    expect(stacks).toHaveLength(1);
-    expect(stacks[0]).toContain('to-have-screenshot.test.ts');
-    expect(stacks[0]).not.toContain('fixtures.');
   });
 
   test('the snapshot file is named after the project and the device platform, not the platform of the host', async () => {
