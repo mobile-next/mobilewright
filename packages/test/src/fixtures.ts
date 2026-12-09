@@ -24,6 +24,7 @@ import {
 } from 'mobilewright';
 import { expect, setSoftFailureHandler, setDefaultStepFn } from '@mobilewright/core';
 import type { App, Device, Screen, StepFn } from '@mobilewright/core';
+import type { AppLaunchOptions } from '@mobilewright/protocol';
 import {
   assertValidZipFile,
   isRemoteAppReference,
@@ -81,6 +82,7 @@ type MobilewrightTestFixtures = {
   deviceType: 'simulator' | 'emulator' | 'real' | undefined;
   osVersion: string | undefined;
   installApps: string | string[] | undefined;
+  appLaunchOptions: AppLaunchOptions | undefined;
   viewTree: 'on-failure' | 'off';
   device: Device;
   app: App;
@@ -133,6 +135,8 @@ export const test = base.extend<MobilewrightTestFixtures>({
   deviceType: [undefined, { option: true }],
   osVersion: [undefined, { option: true }],
   installApps: [undefined, { option: true }],
+  // Not Playwright's `launchOptions`: that one launches the browser behind its `page` fixture
+  appLaunchOptions: [undefined, { option: true }],
   // Playwright's own option, defaulted to 'only-on-failure' so failures keep their screenshot
   screenshot: SCREENSHOT_DEFAULT,
 
@@ -157,7 +161,7 @@ export const test = base.extend<MobilewrightTestFixtures>({
   // Setup runs outside the test timeout (timeout: 0): each stage carries its own bound instead —
   // allocationTimeout for queue + provisioning, installTimeout, appLaunchTimeout. A cloud queue
   // can hold a worker for many minutes, and that wait must not eat the test body's budget.
-  device: [async ({ platform, deviceId, deviceName, deviceType, osVersion, bundleId, autoAppLaunch, installApps }, use, testInfo) => {
+  device: [async ({ platform, deviceId, deviceName, deviceType, osVersion, bundleId, autoAppLaunch, installApps, appLaunchOptions }, use, testInfo) => {
     const config = await loadConfig(process.cwd(), testInfo.config.configFile);
     const merged = mergeDeviceConfig(config, { platform, deviceId, deviceName, deviceType, osVersion, installApps }, testInfo.project.name);
     const supportedPlatform = assertSupportedPlatform(merged.platform);
@@ -185,7 +189,7 @@ export const test = base.extend<MobilewrightTestFixtures>({
     testInfo.annotations.push(...annotationsForDevice(handle));
 
     debug('connecting to device %s', handle.deviceId);
-    const device = await connectDevice(connectOptionsFor(handle, merged));
+    const device = await connectDevice(connectOptionsFor(handle, merged, appLaunchOptions));
     debug('connected to device %s', handle.deviceId);
 
     try {
