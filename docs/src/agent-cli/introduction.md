@@ -261,7 +261,7 @@ await expect(screen.getByText('Welcome')).toBeVisible();
 
 ## CLI vs MCP
 
-| | CLI | [MCP](https://github.com/mobile-next/mobile-mcp) |
+| | CLI | [MCP](../guides/mcp-to-ci.md) |
 |---|---|---|
 | Best for | Coding agents that already run shell commands | Agent loops that call structured tools |
 | Discovery | `--help` and this page | Tool schemas sent with every request |
