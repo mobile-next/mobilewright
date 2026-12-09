@@ -1,6 +1,7 @@
 ---
 sidebar_position: 6
 title: Deep Links
+description: "Open URLs and deep links in Mobilewright tests with device.openUrl(): custom schemes, Universal Links and App Links, skipping login, and parameters."
 ---
 
 # Deep Links

@@ -1,6 +1,6 @@
 ---
 title: Sharding
-description: Split your test suite across multiple machines.
+description: "Split a Mobilewright test suite across machines with --shard: when to shard instead of adding workers, balancing shards, and merging reports."
 sidebar:
   order: 2
 ---

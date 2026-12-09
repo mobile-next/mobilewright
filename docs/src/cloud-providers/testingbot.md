@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-testingbot
 sidebar_position: 4
 title: TestingBot
+description: "Run Mobilewright tests on TestingBot real devices, emulators and simulators with @testingbot/mobilewright-driver: set credentials, apps and devices."
 ---
 
 # TestingBot

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 13
 title: From Mobilewright MCP to CI
+description: Turn a Mobilewright MCP agent session into a repeatable test, then run it in GitHub Actions on Mobile Next Cloud devices on every pull request.
 ---
 
 # From Mobilewright MCP to CI

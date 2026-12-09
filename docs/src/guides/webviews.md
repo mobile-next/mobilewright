@@ -1,6 +1,7 @@
 ---
 sidebar_position: 7
 title: Web Views
+description: "Drive web views inside iOS and Android apps with Mobilewright, using Playwright's own Page and Locator API: real taps, typing, iframes and assertions."
 ---
 
 # Web Views

@@ -1,6 +1,6 @@
 ---
 title: Setting up on Windows
-description: Install Node.js, the Android SDK and hardware acceleration to run Mobilewright tests on Windows 11.
+description: "Set up Mobilewright on Windows 11 for Android testing: install Node.js, a JDK and the Android SDK, enable hardware acceleration, and check it with the doctor."
 ---
 
 # Setting up on Windows

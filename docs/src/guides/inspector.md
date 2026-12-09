@@ -1,6 +1,7 @@
 ---
 sidebar_position: 9
 title: Inspector
+description: The Mobilewright Inspector shows a live screenshot of a connected device in your browser, with every element and the best locator to target it.
 ---
 
 # Inspector

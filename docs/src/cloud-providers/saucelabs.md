@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-saucelabs
 sidebar_position: 5
 title: Sauce Labs
+description: "Run Mobilewright tests on Sauce Labs real Android and iOS devices with @saucelabs/mobilewright-driver: credentials, devices, options and Sauce Connect."
 ---
 
 # Sauce Labs

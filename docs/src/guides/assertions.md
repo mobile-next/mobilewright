@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Assertions
+description: "Check app state in Mobilewright tests with expect: auto-retrying locator assertions for visibility, text and value, negation, value matchers, and expect.poll."
 ---
 
 # Assertions

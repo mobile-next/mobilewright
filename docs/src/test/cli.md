@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Command Line
+description: "Mobilewright command line reference: run and filter tests, open the HTML report, list devices, take screenshots, run doctor, and scaffold a project."
 ---
 
 # Command Line

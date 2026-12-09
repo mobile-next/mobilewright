@@ -1,6 +1,7 @@
 ---
 sidebar_position: 11
 title: Codegen
+description: Record a Mobilewright test by clicking on a live screenshot of a connected device. Codegen taps each element on the device and writes the test code.
 ---
 
 # Codegen
