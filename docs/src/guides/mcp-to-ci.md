@@ -40,17 +40,17 @@ Then boot a simulator, start an emulator, or plug in a device. To check the setu
 
 ## 2. Let the agent explore the flow
 
-Ask the agent to do the flow you want to cover, in plain words. You don't need to install the app first; the agent can do that too:
+Ask the agent to do the flow you want to cover, in plain words:
 
 ```text
-Download and install the Milliways app from https://github.com/mobile-next/Milliways/releases/latest
-on the iPhone simulator. Then open it, start a new order, add two Green Salads,
-open the order and check that the total is the correct sum of the items.
+Open the Milliways app on the iPhone 18 Pro simulator, start a new order and add two Green Salads. Then open the order and check that the total is the correct sum of the items you added.
 ```
 
-The agent picks the right build for the device (the simulator `.zip`, the `.apk` for Android, or the `.ipa` for a real iPhone), downloads it, and installs it with the `mobile_install_app` tool.
+The prompt names the app, not its bundle ID. The agent finds the app on the device with the `mobile_list_apps` tool. If the app is not on the device yet, ask the agent to install it first: give it the file or a link to it, and it uses the `mobile_install_app` tool.
 
-The agent reads the screen with the `mobile_list_elements_on_screen` tool, taps the elements it found, and reports what it saw at each step:
+The prompt also gives no number to expect. The agent reads the prices from the screen and does the sum itself. In our session it answered: "2 × ₭22.00 is ₭44.00, so the line item and total agree."
+
+The agent reads the screen with the `mobile_list_elements_on_screen` tool and with screenshots, taps, and reports what it saw at each step:
 
 ![The four screens the agent went through: the Milliways home screen, the menu, the Green Salad detail with quantity 2, and the order with a total of ₭44.00](../images/mobile-mcp-agent-session.png)
 
@@ -61,7 +61,7 @@ This is the time to fix the flow: if the agent gets stuck or the app misbehaves,
 In the same session, ask the agent to write down what it just did:
 
 ```text
-Now write what you just did as a Mobilewright test in tests/order.spec.ts.
+Now write that as a Mobilewright test.
 ```
 
 If the project does not use Mobilewright yet, the agent (or you) can add it first:
@@ -70,22 +70,43 @@ If the project does not use Mobilewright yet, the agent (or you) can add it firs
 npm init mobilewright@latest
 ```
 
-The agent already knows the labels and roles of every element it tapped, so the locators come straight from the session. For the flow above it writes:
+The prompt does not say which locators to use. The agent already knows the role, test ID and text of every element it saw, so the locators come straight from the session. This is the file it wrote for the flow above, unchanged:
 
-```ts title="tests/order.spec.ts"
+```ts title="tests/order.test.ts"
 import { test, expect } from '@mobilewright/test';
 
-test('adds two green salads to the order', async ({ screen }) => {
-  await screen.getByText('New Order').tap();
+const SALAD_PRICE = 22;
+const QUANTITY = 2;
+const fmt = (n: number) => `₭${n.toFixed(2)}`;
+
+test('order total is the sum of the added items', async ({ screen }) => {
+  // Start a new order
+  await screen.getByRole('button', { name: 'New Order' }).tap();
+
+  // Open Green Salad, raise quantity to 2 and add it
   await screen.getByText('Green Salad').tap();
-  await screen.getByRole('button', { name: '+' }).tap();
+  await screen.getByTestId('quantity-increase').tap();
+  await expect(screen.getByTestId('quantity-value')).toHaveText(String(QUANTITY));
   await screen.getByRole('button', { name: 'Add to Order' }).tap();
 
-  await screen.getByRole('button', { name: /View Order/ }).tap();
+  // Menu footer reflects the added items
+  const expectedTotal = fmt(SALAD_PRICE * QUANTITY);
+  await expect(screen.getByText(`${QUANTITY} items`)).toBeVisible();
+
+  // Open the order
+  await screen.getByText('View Order').tap();
   await expect(screen.getByText('Your Order')).toBeVisible();
-  await expect(screen.getByText('2 × ₭22.00')).toBeVisible();
+
+  // Line item: quantity × unit price
+  await expect(screen.getByText(`${QUANTITY} × ${fmt(SALAD_PRICE)}`)).toBeVisible();
+
+  // The Total row (last element showing the amount) equals the sum
+  await expect(screen.getByText('Total')).toBeVisible();
+  await expect(screen.getByText(expectedTotal).last()).toHaveText(expectedTotal);
 });
 ```
+
+The last line is the check the prompt asked for: the test multiplies the price by the quantity and compares the result with the total on the screen. The config next to it is short:
 
 ```ts title="mobilewright.config.ts"
 import { defineConfig } from 'mobilewright';
@@ -108,9 +129,9 @@ npx mobilewright test --reporter list,html
 ```
 Running 1 test using 1 worker
 
-  ✓  1 tests/order.spec.ts:3:5 › adds two green salads to the order (8.7s)
+  ✓  1 tests/order.test.ts:7:1 › order total is the sum of the added items (7.0s)
 
-  1 passed (14.1s)
+  1 passed (12.3s)
 ```
 
 Open the report with `npx mobilewright show-report`:
@@ -200,9 +221,9 @@ Mobile Next Cloud is one of several [cloud providers](../cloud-providers/index.m
 
 ## Tips for prompts
 
-- **Name the end state.** "Check that the total is the correct sum of the items" gives the test a real assertion. "Add a salad" gives it nothing to check.
+- **Name the end state.** "Check that the total is the correct sum of the items you added" gives the test a real assertion. "Add a salad" gives it nothing to check.
 - **One flow per test.** Ask for a separate test per flow instead of one long script, so a failure points at one thing.
-- **Run it before you commit it.** Ask the agent to run `npx mobilewright test` and fix the test until it passes.
+- **Run it before you commit it.** Ask the agent to run `npx mobilewright test` and fix the test until it passes, or run it yourself and paste the failure back. A generated test can fail on its first run.
 
 ## See also
 
