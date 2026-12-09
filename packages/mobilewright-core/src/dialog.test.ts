@@ -509,20 +509,23 @@ function composeDialog(texts: string[], buttons: ViewNode[], paneTitle = 'Dialog
   return [node({ identifier: 'android:id/content' }, [pane])];
 }
 
-// A Material3 AlertDialog whose text slot is a Column holding the message and an OutlinedTextField.
-// Modelled on the app's source and on what dialog.buttons() reported, not captured from a device:
-// Compose reports the field as a clickable EditText that shows its placeholder as its text while empty.
+// A Material3 AlertDialog whose text slot holds the message and an OutlinedTextField, shaped like
+// the tree captured from Android 16: the field is a clickable EditText with no text of its own
+// while empty, and its placeholder is a child TextView.
 function composeTextField(placeholder: string): ViewNode {
-  return { ...node({ type: 'android.widget.EditText', identifier: 'kitchen-note-input', text: placeholder, y: TEXT_FIELD_Y }), raw: { clickable: true } };
+  return {
+    ...node({ type: 'android.widget.EditText', identifier: 'kitchen-note-input', y: TEXT_FIELD_Y }, [
+      node({ type: 'android.widget.TextView', text: placeholder, y: TEXT_FIELD_Y }),
+    ]),
+    raw: { clickable: true },
+  };
 }
 
 function composePromptDialog(saveButtonY = 200): ViewNode[] {
   const pane = { ...node({ type: 'android.view.View' }, [
     node({ type: 'android.widget.TextView', text: 'Note for the kitchen' }),
-    node({ type: 'android.view.View' }, [
-      node({ type: 'android.widget.TextView', text: 'The chef reads every note.' }),
-      composeTextField('No onions, extra towel'),
-    ]),
+    node({ type: 'android.widget.TextView', text: 'The chef reads every note.' }),
+    composeTextField('No onions, extra towel'),
     composeButton('Cancel', 100),
     composeButton('Save', saveButtonY),
   ]), raw: { paneTitle: 'Dialog' } };
