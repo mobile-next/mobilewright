@@ -12,6 +12,16 @@ This guide turns one agent session into a Mobilewright test that runs the same w
 
 The examples use [Milliways](https://github.com/mobile-next/Milliways), our sample app. Replace the app and the steps with your own.
 
+<iframe
+  src="https://www.youtube-nocookie.com/embed/vAXOKdoeYks"
+  title="From an agent session to a CI test with Mobilewright MCP"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
+
 ## 1. Add Mobilewright MCP to your agent
 
 Mobilewright MCP is the `@mobilewright/mcp` package. It needs Node.js 22.12 or newer. Run:

@@ -11,6 +11,16 @@ even though each platform names its native classes differently. Mobilewright doe
 this by normalizing the native type reported by the device and mapping it to a
 semantic **role**.
 
+<iframe
+  src="https://www.youtube-nocookie.com/embed/2i3WkMaOJRs"
+  title="Locators in Mobilewright: getByRole, getByText, getByTestId, getByLabel"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
+
 ## Where each locator looks
 
 Every element in the UI dump carries a handful of attributes. Each `getBy…()` locator

@@ -20,6 +20,16 @@ await device.setGeolocation(null);
 
 Latitude must be between -90 and 90, longitude between -180 and 180. Out-of-range values throw before anything is sent to the device.
 
+<iframe
+  src="https://www.youtube-nocookie.com/embed/WT7ipfFKPk8"
+  title="Setting the device location in Mobilewright with device.setGeolocation"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
+
 ## Try it: the maps app
 
 The system maps app is installed on every device and centers on the current location when it opens, so it's a quick way to verify the override works before wiring it into your own app.
