@@ -182,6 +182,14 @@ test.describe('responding to a dialog', () => {
     expect(device.taps.at(-1)).toEqual(centerOfButtonAt(200));
   });
 
+  test('a prompt lists its buttons without the text field, and dismiss presses the negative one', async () => {
+    const device = createFakeDevice(promptAlert());
+    const dialog = await firstDialogSeenBy(new Screen(device.driver));
+    expect(dialog.buttons()).toEqual(['CANCEL', 'OK']);
+    await dialog.dismiss();
+    expect(device.taps).toEqual([centerOfButtonAt(100)]);
+  });
+
   test('accept on a prompt presses OK where it is after the keyboard moved it', async () => {
     const device = createFakeDevice(promptAlert());
     const dialog = await firstDialogSeenBy(new Screen(device.driver));
@@ -398,6 +406,14 @@ test.describe('iOS dialogs', () => {
     expect(device.taps.at(-1)).toEqual(centerOfButtonAt(250, 150));
   });
 
+  test('a prompt lists its buttons without the text field, and dismiss presses the left one', async () => {
+    const device = createFakeDevice(iosPromptAlert());
+    const dialog = await firstDialogSeenBy(new Screen(device.driver));
+    expect(dialog.buttons()).toEqual(['Cancel', 'OK']);
+    await dialog.dismiss();
+    expect(device.taps).toEqual([centerOfButtonAt(300)]);
+  });
+
   test('a camera permission alert is a system permission dialog', async () => {
     const device = createFakeDevice(iosCameraPermissionAlert());
     const dialog = await firstDialogSeenBy(new Screen(device.driver));
@@ -493,6 +509,33 @@ function composeDialog(texts: string[], buttons: ViewNode[], paneTitle = 'Dialog
   return [node({ identifier: 'android:id/content' }, [pane])];
 }
 
+// A Material3 AlertDialog whose text slot holds the message and an OutlinedTextField, shaped like
+// the tree captured from Android 16: the field is a clickable EditText with no text of its own
+// while empty, and its placeholder is a child TextView.
+function composeTextField(placeholder: string): ViewNode {
+  return {
+    ...node({ type: 'android.widget.EditText', identifier: 'kitchen-note-input', y: TEXT_FIELD_Y }, [
+      node({ type: 'android.widget.TextView', text: placeholder, y: TEXT_FIELD_Y }),
+    ]),
+    raw: { clickable: true },
+  };
+}
+
+function composePromptDialog(saveButtonY = 200): ViewNode[] {
+  const pane = { ...node({ type: 'android.view.View' }, [
+    node({ type: 'android.widget.TextView', text: 'Note for the kitchen' }),
+    node({ type: 'android.widget.TextView', text: 'The chef reads every note.' }),
+    composeTextField('No onions, extra towel'),
+    composeButton('Cancel', 100),
+    composeButton('Save', saveButtonY),
+  ]), raw: { paneTitle: 'Dialog' } };
+  return [node({ identifier: 'android:id/content' }, [pane])];
+}
+
+function composePromptDialogPushedUpByKeyboard(): ViewNode[] {
+  return composePromptDialog(150);
+}
+
 test.describe('Compose dialogs', () => {
   test('reads a Material3 confirm alert', async () => {
     const tree = composeDialog(['Delete order?', 'This cannot be undone'], [composeButton('Cancel', 100), composeButton('Delete', 200)]);
@@ -532,6 +575,29 @@ test.describe('Compose dialogs', () => {
     const device = createFakeDevice(composeDialog(['Delete order?'], [composeButton('Cancel', 100), composeButton('Delete', 200)]));
     await (await firstDialogSeenBy(new Screen(device.driver))).tap('delete');
     expect(device.taps).toEqual([centerOfButtonAt(200)]);
+  });
+
+  test('a Material3 prompt lists its buttons without the text field', async () => {
+    const dialog = await firstDialogSeenBy(new Screen(createFakeDevice(composePromptDialog()).driver));
+    expect(dialog.type()).toBe('prompt');
+    expect(dialog.title()).toBe('Note for the kitchen');
+    expect(dialog.message()).toBe('The chef reads every note.');
+    expect(dialog.buttons()).toEqual(['Cancel', 'Save']);
+  });
+
+  test('dismiss on a Material3 prompt presses the dismiss button, not the text field', async () => {
+    const device = createFakeDevice(composePromptDialog());
+    await (await firstDialogSeenBy(new Screen(device.driver))).dismiss();
+    expect(device.taps).toEqual([centerOfButtonAt(100)]);
+  });
+
+  test('accept on a Material3 prompt types into the text field before pressing the confirm button', async () => {
+    const device = createFakeDevice(composePromptDialog());
+    const dialog = await firstDialogSeenBy(new Screen(device.driver));
+    device.show(composePromptDialogPushedUpByKeyboard());
+    await dialog.accept('Extra towel');
+    expect(device.typed).toEqual(['Extra towel']);
+    expect(device.taps).toEqual([centerOfButtonAt(TEXT_FIELD_Y), centerOfButtonAt(150)]);
   });
 
   test('a bottom sheet is not a dialog', async () => {

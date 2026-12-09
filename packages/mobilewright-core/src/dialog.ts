@@ -162,9 +162,11 @@ function findComposeAlertDialog(nodes: ViewNode[], driver: MobilewrightDriver): 
     return undefined;
   }
   const children = flatten(pane.children);
-  const buttons = children.filter(isClickable);
-  const insideButtons = new Set(buttons.flatMap((button) => flatten(button.children)));
-  const texts = children.filter((node) => bareTypeName(node.type) === 'textview' && !insideButtons.has(node)).map(textOf);
+  const clickables = children.filter(isClickable);
+  // a Compose text field is clickable too, and it is not a button
+  const buttons = clickables.filter((node) => !node.type.endsWith('EditText'));
+  const insideClickables = new Set(clickables.flatMap((clickable) => flatten(clickable.children)));
+  const texts = children.filter((node) => bareTypeName(node.type) === 'textview' && !insideClickables.has(node)).map(textOf);
   const input = children.find((node) => node.type.endsWith('EditText'));
   const type: DialogType = input ? 'prompt' : buttons.length > 1 ? 'confirm' : 'alert';
   const accept = buttons.at(-1);
