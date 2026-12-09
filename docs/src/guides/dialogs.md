@@ -17,6 +17,16 @@ screen.on('dialog', async (dialog) => {
 await screen.getByText('Find nearby stores').tap();  // the location prompt is accepted on the way
 ```
 
+<iframe
+  src="https://www.youtube-nocookie.com/embed/j7yi92PHBX8"
+  title="Handling dialogs in Mobilewright with screen.on('dialog')"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
+
 ## How it works
 
 Mobilewright reads the screen many times a second while an action or `expect()` is waiting. With a listener registered, each of those reads also checks for a dialog. A dialog that covers the element you're tapping is handled within one poll, well inside the action timeout.

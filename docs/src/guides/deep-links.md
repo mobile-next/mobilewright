@@ -12,6 +12,16 @@ Use `device.openUrl()` to open a URL or custom scheme on the device. The OS rout
 await device.openUrl('myapp://home');
 ```
 
+<iframe
+  src="https://www.youtube-nocookie.com/embed/yPZfvdL-d40"
+  title="Deep links in Mobilewright with device.openUrl"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
+
 ## Try it: opening the phone dialer
 
 The `tel:` scheme is available on every device and is a good way to verify your setup before testing your own app's scheme.
