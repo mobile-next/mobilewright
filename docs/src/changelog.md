@@ -1,6 +1,6 @@
 ---
 title: Changelog
-description: Release notes and notable changes for Mobilewright.
+description: "Release notes for every Mobilewright version: new features, iOS and Android fixes, and mobilecli upgrades, from 0.0.17 to the latest release."
 slug: /changelog
 hide_table_of_contents: true
 ---

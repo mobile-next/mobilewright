@@ -1,6 +1,7 @@
 ---
 sidebar_position: 9
 title: Dialogs
+description: "Handle alerts and permission prompts in Mobilewright with screen.on('dialog'), like in Playwright: accept or dismiss them, and reset permissions."
 ---
 
 # Dialogs

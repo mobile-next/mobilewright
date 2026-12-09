@@ -1,6 +1,7 @@
 ---
 sidebar_position: 2
 title: Fixtures
+description: "Mobilewright test fixtures: screen to find and act on elements, device for device-level control, and app for the app under test, and how to override them."
 ---
 
 # Fixtures

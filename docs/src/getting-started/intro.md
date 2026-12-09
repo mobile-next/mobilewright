@@ -2,6 +2,7 @@
 slug: /
 sidebar_position: 1
 title: Installation
+description: Install Mobilewright, check your iOS or Android toolchain with mobilewright doctor, scaffold a project, set your app and device, and run your first test.
 ---
 
 # Installation

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 10
 title: Geolocation
+description: "Fake the GPS location in Mobilewright tests with device.setGeolocation(): set it before your app launches, move it mid-test, and clear it after."
 ---
 
 # Geolocation

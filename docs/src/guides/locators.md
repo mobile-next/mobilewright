@@ -1,6 +1,7 @@
 ---
 sidebar_position: 8
 title: Locators
+description: "How Mobilewright locators work on Android and iOS: which native property each getBy locator reads, and how native classes map to roles for getByRole."
 ---
 
 # Locators

@@ -1,6 +1,7 @@
 ---
 sidebar_position: 2
 title: Writing Tests
+description: "Write Mobilewright tests in TypeScript: find elements with locators, tap, fill, swipe and press buttons, assert with expect, and group tests with test.describe."
 ---
 
 # Writing Tests

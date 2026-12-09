@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-mobilenext
 sidebar_position: 2
 title: Mobile Next Cloud
+description: "Run Mobilewright tests on real Android and iOS devices in Mobile Next Cloud: set an API key, use the built-in driver, and see results in your dashboard."
 ---
 
 # Mobile Next Cloud

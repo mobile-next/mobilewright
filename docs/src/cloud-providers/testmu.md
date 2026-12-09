@@ -1,6 +1,7 @@
 ---
 sidebar_position: 6
 title: TestMu AI
+description: "Run Mobilewright tests on TestMu AI (formerly LambdaTest) real Android and iOS devices: install the driver, set credentials, and upload your app."
 ---
 
 # TestMu AI

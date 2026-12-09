@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Introduction
+description: Mobilewright CLI lets coding agents like Claude Code, Codex and Cursor drive iOS and Android devices with shell commands and compact screen snapshots.
 ---
 
 # Mobilewright CLI for agents
