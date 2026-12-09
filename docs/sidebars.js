@@ -44,7 +44,7 @@ const sidebars = {
         'guides/geolocation',
         'guides/inspector',
         'guides/locators',
-        'guides/mobile-mcp',
+        'guides/mcp-to-ci',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',
