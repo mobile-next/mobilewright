@@ -13,15 +13,21 @@ The examples use [Milliways](https://github.com/mobile-next/Milliways), our samp
 
 ## 1. Add Mobilewright MCP to your agent
 
-Mobilewright MCP is the `@mobilewright/mcp` package. Your agent starts it with `npx`, so there is nothing to install first. It needs Node.js 22.12 or newer.
+Mobilewright MCP is the `@mobilewright/mcp` package. It needs Node.js 22.12 or newer. Run:
 
-In Claude Code, run:
+```bash
+npx @mobilewright/mcp install
+```
+
+It adds Mobilewright MCP to the MCP clients it finds on your machine, such as Claude Code or Cursor. In a terminal it lets you pick which ones. Add `--yes` to set up every client it finds without asking.
+
+To set up a client by hand instead, register the command `npx` with the arguments `-y @mobilewright/mcp@latest`. In Claude Code, that is:
 
 ```bash
 claude mcp add mobilewright -- npx -y @mobilewright/mcp@latest
 ```
 
-In a client that keeps its servers in an `mcpServers` block, such as Cursor or Claude Desktop, add this entry:
+In a client that keeps its servers in an `mcpServers` block, such as Cursor or Claude Desktop, it is this entry:
 
 ```json
 {
@@ -34,7 +40,7 @@ In a client that keeps its servers in an `mcpServers` block, such as Cursor or C
 }
 ```
 
-Any other MCP client works the same way: register the command `npx` with the arguments `-y @mobilewright/mcp@latest`. Restart or reconnect the client after you save.
+Restart or reconnect the client after either way.
 
 Then boot a simulator, start an emulator, or plug in a device. To check the setup, ask the agent to list the available mobile devices. It calls the `mobile_list_available_devices` tool and your device shows up in the answer.
 
@@ -43,12 +49,12 @@ Then boot a simulator, start an emulator, or plug in a device. To check the setu
 Ask the agent to do the flow you want to cover, in plain words:
 
 ```text
-Open the Milliways app on the iPhone 18 Pro simulator, start a new order and add two Green Salads. Then open the order and check that the total is the correct sum of the items you added.
+Open the Milliways app on the iPhone simulator, start a new order and add two Green Salads. Then open the order and check that the total is the correct sum of the items you added.
 ```
 
 The prompt names the app, not its bundle ID. The agent finds the app on the device with the `mobile_list_apps` tool. If the app is not on the device yet, ask the agent to install it first: give it the file or a link to it, and it uses the `mobile_install_app` tool.
 
-The prompt also gives no number to expect. The agent reads the prices from the screen and does the sum itself. In our session it answered: "2 × ₭22.00 is ₭44.00, so the line item and total agree."
+The prompt also gives no number to expect. The agent reads the prices from the screen and does the sum itself.
 
 The agent reads the screen with the `mobile_list_elements_on_screen` tool and with screenshots, taps, and reports what it saw at each step:
 
@@ -75,38 +81,38 @@ The prompt does not say which locators to use. The agent already knows the role,
 ```ts title="tests/order.test.ts"
 import { test, expect } from '@mobilewright/test';
 
-const SALAD_PRICE = 22;
-const QUANTITY = 2;
-const fmt = (n: number) => `₭${n.toFixed(2)}`;
+test('order total is the sum of the items added', async ({ screen }) => {
+  const unitPrice = 22;
+  const quantity = 2;
 
-test('order total is the sum of the added items', async ({ screen }) => {
-  // Start a new order
   await screen.getByRole('button', { name: 'New Order' }).tap();
 
-  // Open Green Salad, raise quantity to 2 and add it
+  // Open Green Salad and raise the quantity to 2
   await screen.getByText('Green Salad').tap();
+  await expect(screen.getByTestId('quantity-value')).toHaveText('1');
   await screen.getByTestId('quantity-increase').tap();
-  await expect(screen.getByTestId('quantity-value')).toHaveText(String(QUANTITY));
+  await expect(screen.getByTestId('quantity-value')).toHaveText(String(quantity));
   await screen.getByRole('button', { name: 'Add to Order' }).tap();
 
-  // Menu footer reflects the added items
-  const expectedTotal = fmt(SALAD_PRICE * QUANTITY);
-  await expect(screen.getByText(`${QUANTITY} items`)).toBeVisible();
-
   // Open the order
-  await screen.getByText('View Order').tap();
+  await screen.getByTestId('cart').tap();
   await expect(screen.getByText('Your Order')).toBeVisible();
 
-  // Line item: quantity × unit price
-  await expect(screen.getByText(`${QUANTITY} × ${fmt(SALAD_PRICE)}`)).toBeVisible();
+  // Line item: 2 × ₭22.00 = ₭44.00
+  const lineTotal = unitPrice * quantity;
+  const formatted = `₭${lineTotal.toFixed(2)}`;
+  await expect(screen.getByText('Green Salad')).toBeVisible();
+  await expect(screen.getByText(`${quantity} × ₭${unitPrice.toFixed(2)}`)).toBeVisible();
 
-  // The Total row (last element showing the amount) equals the sum
+  // The ₭44.00 label appears on the line item and in the Total row;
+  // the Total row is the last one on the screen.
   await expect(screen.getByText('Total')).toBeVisible();
-  await expect(screen.getByText(expectedTotal).last()).toHaveText(expectedTotal);
+  await expect(screen.getByText(formatted).last()).toBeVisible();
+  expect(await screen.getByText(formatted).count()).toBeGreaterThanOrEqual(2);
 });
 ```
 
-The last line is the check the prompt asked for: the test multiplies the price by the quantity and compares the result with the total on the screen. The config next to it is short:
+The end of the test is the check the prompt asked for. The test multiplies the price by the quantity, and expects that amount on the order screen twice: on the Green Salad line and in the Total row. The config next to it is short:
 
 ```ts title="mobilewright.config.ts"
 import { defineConfig } from 'mobilewright';
@@ -123,20 +129,16 @@ Mobilewright waits for each element before acting on it, so there are no sleeps 
 ## 4. Run it locally
 
 ```bash
-npx mobilewright test --reporter list,html
+npx mobilewright test
 ```
 
 ```
 Running 1 test using 1 worker
 
-  ✓  1 tests/order.test.ts:7:1 › order total is the sum of the added items (7.0s)
+  ✓  1 tests/order.test.ts:3:1 › order total is the sum of the items added (8.4s)
 
-  1 passed (12.3s)
+  1 passed (14.0s)
 ```
-
-Open the report with `npx mobilewright show-report`:
-
-![The Mobilewright HTML report with one passed test, "adds two green salads to the order"](../images/mobile-mcp-html-report.png)
 
 From now on this flow runs in seconds, without an agent and without tokens. Keep using Mobilewright MCP to explore new flows and to debug a failing test, and ask the agent to update the test when the app changes.
 
