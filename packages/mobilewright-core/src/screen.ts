@@ -5,6 +5,7 @@ import type {
   HardwareButton,
   MobilewrightDriver,
   ScreenshotOptions,
+  ScreenSize,
   SwipeDirection,
   SwipeOptions,
   ViewNode,
@@ -159,6 +160,21 @@ export class Screen {
 
   setStepFn(fn: StepFn): void {
     this.root._stepFn = fn;
+  }
+
+  /** @internal The reporter step function, for expect(screen). */
+  get _stepFn(): StepFn | null {
+    return this.root._stepFn;
+  }
+
+  /** @internal The default timeout of expect(screen) assertions. */
+  get expectTimeout(): number | undefined {
+    return this.locatorDefaults.expectTimeout;
+  }
+
+  /** @internal The screen size in the coordinates that taps and locator bounds use. */
+  _size(): Promise<ScreenSize> {
+    return this.driver.getScreenSize();
   }
 
   private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {

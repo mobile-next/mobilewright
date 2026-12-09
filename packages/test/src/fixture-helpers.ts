@@ -17,6 +17,8 @@ type DeviceOptions = {
   installApps?: string | string[];
 };
 type Annotation = { type: string; description: string };
+// An annotation as Playwright's testInfo holds it: the description is optional there.
+type TestInfoAnnotation = { type: string; description?: string };
 type VideoPlan = { shouldRecord: boolean; path: string; shouldAttach(failed: boolean): boolean };
 
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
@@ -84,6 +86,31 @@ export function annotationsForDevice(handle: AllocatedDevice): Annotation[] {
     ...optional('device.driver', handle.driver),
     { type: 'device.id', description: handle.deviceId },
   ];
+}
+
+/** The platform of the device a test runs on, read back from the annotations of annotationsForDevice(). */
+export function devicePlatformIn(annotations: readonly TestInfoAnnotation[]): string | undefined {
+  return annotations.find((annotation) => annotation.type === 'device.platform')?.description;
+}
+
+/**
+ * What toHaveScreenshot() adds to a snapshot's file name after the project name: the device's platform,
+ * unless the project is already named after it (project "ios" gives order-ios.png, not order-ios-ios.png).
+ * Undefined when the test has no device, so the name stays as Playwright makes it.
+ */
+export function snapshotSuffixFor(projectName: string, platform: string | undefined): string | undefined {
+  // the suffix becomes part of a file path, so only the platforms the device fixture can record
+  if (platform !== 'ios' && platform !== 'android') {
+    return undefined;
+  }
+  const namedAfterPlatform = new RegExp(`(^|[^a-z0-9])${platform}($|[^a-z0-9])`, 'i');
+  return namedAfterPlatform.test(projectName) ? '' : platform;
+}
+
+/** Playwright words a failed comparison for what it was given: expect(Buffer).toMatchSnapshot(expected). */
+export function inToHaveScreenshotWords(message: string): string {
+  const [header, ...rest] = message.split('\n');
+  return [header.replace('Buffer', 'screenshot').replace('toMatchSnapshot', 'toHaveScreenshot'), ...rest].join('\n');
 }
 
 export function connectOptionsFor(handle: AllocatedDevice, merged: MobilewrightConfig) {

@@ -1,11 +1,22 @@
 import type { ElementState, Locator, StepFn } from './locator.js';
 import { LocatorError } from './locator.js';
 import { Page } from './page.js';
+import { Screen } from './screen.js';
 import { WebLocator } from './web-locator.js';
 import { retryUntil } from './poll.js';
 import { sleep } from './sleep.js';
 import { filterStack, runStep } from './stackTrace.js';
 import { textValue, type FrameExpectParams } from './web-expect-matcher.js';
+import { encodePng, type RgbaImage } from './png.js';
+import {
+  assertSnapshotName,
+  captureStableFrame,
+  compareWithSnapshot,
+  maskedPixels,
+  resolveMasks,
+  type ScreenshotComparisonOptions,
+  type ScreenshotMask,
+} from './screenshot-snapshot.js';
 
 const DEFAULT_TIMEOUT = 5_000;
 // Playwright's expect.poll default backoff; the last interval repeats.
@@ -19,6 +30,15 @@ export interface ExpectOptions {
 export interface ExpectTextOptions extends ExpectOptions {
   /** Compare case-insensitively (Playwright's `ignoreCase`). */
   ignoreCase?: boolean;
+}
+
+/** Options for toHaveScreenshot(). `timeout` is how long the screen may take to stop changing. */
+export interface ToHaveScreenshotOptions extends ExpectOptions, ScreenshotComparisonOptions {}
+
+/** Options for expect(screen).toHaveScreenshot(). */
+export interface ScreenToHaveScreenshotOptions extends ToHaveScreenshotOptions {
+  /** Locators and rectangles (in screen coordinates) to cover before comparing, such as the status bar. */
+  mask?: ScreenshotMask[];
 }
 
 // Playwright's whitespace normalization for text matchers: trim, drop
@@ -89,6 +109,7 @@ export function setDefaultStepFn(fn: StepFn | null): void {
  * Usage:
  *   expect(locator).toBeVisible()
  *   expect(page).toHaveURL(/dashboard/)
+ *   expect(screen).toHaveScreenshot('order.png')
  *   expect(webLocator).toHaveText('Hello')
  *   expect(42).toBe(42)
  *   expect(locator, 'checkout button should appear').toBeVisible()
@@ -97,6 +118,7 @@ export function setDefaultStepFn(fn: StepFn | null): void {
  *   await expect.poll(() => device.getOrientation()).toBe('landscape')
  */
 export function expect(actual: Page, message?: ExpectMessage): PageAssertions;
+export function expect(actual: Screen, message?: ExpectMessage): ScreenAssertions;
 export function expect(actual: WebLocator, message?: ExpectMessage): WebLocatorAssertions;
 export function expect(actual: Locator, message?: ExpectMessage): LocatorAssertions;
 export function expect<T>(actual: T, message?: ExpectMessage): ValueAssertions<T>;
@@ -110,6 +132,7 @@ export function expect(actual: unknown, message?: ExpectMessage): any {
 }
 
 function soft(actual: Page, message?: ExpectMessage): PageAssertions;
+function soft(actual: Screen, message?: ExpectMessage): ScreenAssertions;
 function soft(actual: WebLocator, message?: ExpectMessage): WebLocatorAssertions;
 function soft(actual: Locator, message?: ExpectMessage): LocatorAssertions;
 function soft<T>(actual: T, message?: ExpectMessage): ValueAssertions<T>;
@@ -273,6 +296,7 @@ function settledAssertions(promise: unknown, expected: Settlement['kind'], negat
 
 function createAssertions(actual: unknown): object {
   if (actual instanceof Page) { return new PageAssertions(actual, false); }
+  if (actual instanceof Screen) { return new ScreenAssertions(actual, false); }
   if (actual instanceof WebLocator) { return new WebLocatorAssertions(actual, false); }
   if (actual && typeof actual === 'object' && 'tap' in actual && 'getText' in actual) {
     return new LocatorAssertions(actual as Locator, false);
@@ -352,6 +376,7 @@ interface LocatorLike {
   getText(opts?: { timeout?: number }): Promise<string>;
   getValue(opts?: { timeout?: number }): Promise<string>;
   count(): Promise<number>;
+  screenshot(opts?: { timeout?: number }): Promise<Buffer>;
   expectTimeout?: number;
   _stepFn?: StepFn | null;
 }
@@ -382,6 +407,40 @@ async function retryAssertion<T>(
   } catch (e) {
     throw new ExpectError(e instanceof Error ? e.message : String(e));
   }
+}
+
+// Shared by expect(screen) and expect(locator): hand the settled screenshot to the runner's
+// snapshot comparison.
+async function assertScreenshot(
+  name: string,
+  settle: () => Promise<Buffer>,
+  negated: boolean,
+  opts: ToHaveScreenshotOptions | undefined,
+): Promise<void> {
+  assertSnapshotName(name);
+  try {
+    const image = await settle();
+    compareWithSnapshot({
+      image,
+      name,
+      negated,
+      options: {
+        maxDiffPixels: opts?.maxDiffPixels,
+        maxDiffPixelRatio: opts?.maxDiffPixelRatio,
+        threshold: opts?.threshold,
+      },
+    });
+  } catch (e) {
+    throw new ExpectError(e instanceof Error ? e.message : String(e));
+  }
+}
+
+function sameBytes(previous: Buffer, current: Buffer): boolean {
+  return previous.equals(current);
+}
+
+function samePixels(previous: RgbaImage, current: RgbaImage): boolean {
+  return previous.width === current.width && previous.data.equals(current.data);
 }
 
 class LocatorAssertions {
@@ -544,6 +603,15 @@ class LocatorAssertions {
         opts,
       ),
     );
+  }
+
+  /** Compare a screenshot of the element with the stored snapshot, like Playwright's toHaveScreenshot(). */
+  async toHaveScreenshot(name: string, opts?: ToHaveScreenshotOptions): Promise<void> {
+    return this._wrapAssertion('toHaveScreenshot', () => {
+      const timeout = this.assertionTimeout(opts);
+      const settle = (): Promise<Buffer> => captureStableFrame(() => this.locator.screenshot({ timeout }), sameBytes, timeout);
+      return assertScreenshot(name, settle, this.negated, opts);
+    });
   }
 
   protected async assertBoolean(
@@ -896,6 +964,51 @@ class PageAssertions {
         return `${expectation}, but got "${last}"`;
       },
     );
+  }
+}
+
+// ─── ScreenAssertions ─────────────────────────────────────────
+
+class ScreenAssertions {
+  constructor(
+    private readonly screen: Screen,
+    private readonly negated: boolean,
+  ) {}
+
+  // Set by withMessage() / withSoft() on the expect() Proxy.
+  _message?: string;
+  _soft?: boolean;
+
+  get not(): ScreenAssertions {
+    return new ScreenAssertions(this.screen, !this.negated);
+  }
+
+  /** Compare a screenshot of the whole screen with the stored snapshot, like Playwright's toHaveScreenshot(). */
+  async toHaveScreenshot(name: string, opts?: ScreenToHaveScreenshotOptions): Promise<void> {
+    return wrapAssertion(this.screen._stepFn, this.negated, 'toHaveScreenshot', () => {
+      const timeout = opts?.timeout ?? this.screen.expectTimeout ?? DEFAULT_TIMEOUT;
+      const masks = opts?.mask ?? [];
+      const settle = masks.length === 0
+        ? (): Promise<Buffer> => captureStableFrame(() => this.capture(), sameBytes, timeout)
+        : (): Promise<Buffer> => this.settleMasked(masks, timeout);
+      return assertScreenshot(name, settle, this.negated, opts);
+    }, this);
+  }
+
+  private capture(): Promise<Buffer> {
+    return this.screen.screenshot({ format: 'png' });
+  }
+
+  // Frames are compared as pixels and encoded once, when the screen has settled.
+  private async settleMasked(masks: ScreenshotMask[], timeout: number): Promise<Buffer> {
+    const screenSize = await this.screen._size();
+    const frame = await captureStableFrame(async () => {
+      // masks first, so an element that is moving is covered where it was just before the capture
+      const rectangles = await resolveMasks(masks);
+      const screenshot = await this.capture();
+      return maskedPixels(screenshot, rectangles, screenSize.width);
+    }, samePixels, timeout);
+    return encodePng(frame);
   }
 }
 

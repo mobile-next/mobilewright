@@ -46,6 +46,7 @@ program
   .option('--shard <shard>', 'shard to run, e.g. 1/3 (run first of three shards)')
   .option('--pass-with-no-tests', 'exit with code 0 when no tests found')
   .option('--list', 'list all tests without running them')
+  .option('-u, --update-snapshots [mode]', 'update toHaveScreenshot() snapshots with actual results: all, changed, missing or none (default: changed)')
   .action(async (args: string[], opts: Record<string, unknown>) => {
     const { configLoader } = await import('playwright/lib/common');
     const { testRunner } = await import('playwright/lib/runner');

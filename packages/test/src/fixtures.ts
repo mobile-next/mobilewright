@@ -1,4 +1,5 @@
 import {
+  expect as playwrightExpect,
   test as playwrightTest,
   type TestInfo,
   type TestType,
@@ -22,8 +23,8 @@ import {
   type AllocationHandle,
   terminateAppIfRunning,
 } from 'mobilewright';
-import { expect, setSoftFailureHandler, setDefaultStepFn } from '@mobilewright/core';
-import type { App, Device, Screen, StepFn } from '@mobilewright/core';
+import { expect, ExpectError, setSoftFailureHandler, setDefaultStepFn, setSnapshotComparator } from '@mobilewright/core';
+import type { App, Device, Screen, SnapshotComparison, StepFn } from '@mobilewright/core';
 import {
   assertValidZipFile,
   isRemoteAppReference,
@@ -37,6 +38,9 @@ import {
   shouldAttachScreenshot,
   parseViewTreeOption,
   resolveInstallAppPaths,
+  devicePlatformIn,
+  snapshotSuffixFor,
+  inToHaveScreenshotWords,
 } from './fixture-helpers.js';
 
 const debug = createDebug('mw:test:fixtures');
@@ -55,10 +59,41 @@ interface SoftFailureReporter {
   _failWithError(error: Error): void;
 }
 
-// expect.soft(): mark the test failed and record the error, but keep running.
-setSoftFailureHandler((error) => {
+// Mark the test failed and record the error, but keep running.
+function failTestAndContinue(error: Error): void {
   (base.info() as unknown as SoftFailureReporter)._failWithError(error);
-});
+}
+
+// expect.soft()
+setSoftFailureHandler(failTestAndContinue);
+
+// toHaveScreenshot(): Playwright's snapshot matcher does the storing, the updating (--update-snapshots),
+// the comparing and the expected/actual/diff attachments. Where a browser test has the host's platform
+// in the file name, this has the device's: the screenshot depends on the device, not on the machine
+// running the test. toMatchSnapshot() is synchronous, so the suffix cannot leak into a snapshot the
+// test takes with Playwright's own expect.
+function compareWithPlaywrightSnapshot({ image, name, negated, options }: SnapshotComparison): void {
+  const testInfo = base.info();
+  const assertions = negated ? playwrightExpect(image).not : playwrightExpect(image);
+  const hostSuffix = testInfo.snapshotSuffix;
+  const errorsBefore = testInfo.errors.length;
+  testInfo.snapshotSuffix = snapshotSuffixFor(testInfo.project.name, devicePlatformIn(testInfo.annotations)) ?? hostSuffix;
+  try {
+    assertions.toMatchSnapshot(name, options);
+  } catch (e) {
+    throw new Error(inToHaveScreenshotWords(e instanceof Error ? e.message : String(e)));
+  } finally {
+    testInfo.snapshotSuffix = hostSuffix;
+  }
+  // Playwright writes a missing snapshot and fails the test without throwing, pointing at this file.
+  // Report it again as an ExpectError, which points at the test's own toHaveScreenshot() line.
+  for (const error of testInfo.errors.splice(errorsBefore)) {
+    // the recorded message starts with the name of the error it came from
+    failTestAndContinue(new ExpectError((error.message ?? '').replace(/^Error: /, '')));
+  }
+}
+
+setSnapshotComparator(compareWithPlaywrightSnapshot);
 
 async function attachVideo(testInfo: TestInfo, url: string | undefined, localPath: string): Promise<void> {
   if (url) {
