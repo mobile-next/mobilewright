@@ -6,6 +6,8 @@ export default defineConfig({
   testDir: '..',
   testMatch: 'packages/*/src/**/*.test.ts',
   timeout: 60_000,
+  // snapshots written by the toHaveScreenshot() tests are test output, not baselines to commit
+  snapshotPathTemplate: 'test-results/snapshots/{testFilePath}/{arg}{-projectName}{-snapshotSuffix}{ext}',
   projects: [
     { name: 'unit', testIgnore: SCREENSHOT_FROM_CONFIG_TEST },
     // proves a `use` value from the config reaches mobilewright's screenshot fixture
