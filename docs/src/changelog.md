@@ -7,7 +7,7 @@ hide_table_of_contents: true
 
 # Changelog
 
-## [1.0.2] (2026-12-10)
+## [1.1.0] (2026-12-10)
 * Feat: `dialog.tap()` accepts a regular expression for the button caption ([#500](https://github.com/mobile-next/mobilewright/pull/500))
 * Fix: web `textContent()`, `innerText()`, `innerHTML()` and `inputValue()` wait for the element to be attached, not visible, like Playwright ([#371](https://github.com/mobile-next/mobilewright/pull/371))
 * Chore: upgrade mobilecli to 1.0.27 ([#509](https://github.com/mobile-next/mobilewright/pull/509))
