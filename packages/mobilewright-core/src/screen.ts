@@ -5,7 +5,6 @@ import type {
   HardwareButton,
   MobilewrightDriver,
   ScreenshotOptions,
-  ScreenSize,
   SwipeDirection,
   SwipeOptions,
   ViewNode,
@@ -172,9 +171,9 @@ export class Screen {
     return this.locatorDefaults.expectTimeout;
   }
 
-  /** @internal The screen size in the coordinates that taps and locator bounds use. */
-  _size(): Promise<ScreenSize> {
-    return this.driver.getScreenSize();
+  /** @internal The driver, for toHaveScreenshot(), which captures without reporting steps. */
+  get _driver(): MobilewrightDriver {
+    return this.driver;
   }
 
   private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {

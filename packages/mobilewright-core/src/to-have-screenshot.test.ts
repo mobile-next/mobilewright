@@ -1,75 +1,60 @@
 import { test, expect } from '@playwright/test';
-import type { MobilewrightDriver, ScreenshotOptions, ViewNode } from '@mobilewright/protocol';
+import type { Bounds, MobilewrightDriver, ScreenshotOptions, ScreenSize, ViewNode } from '@mobilewright/protocol';
 import { Screen } from './screen.js';
 import { expect as mwExpect, ExpectError, setSoftFailureHandler } from './expect.js';
-import { decodePng, encodePng } from './png.js';
-import { setSnapshotComparator, type SnapshotComparison } from './screenshot-snapshot.js';
-
-const WHITE = [255, 255, 255, 255];
-const BLACK = [0, 0, 0, 255];
-const MASKED = [255, 0, 255, 255];
-
-type Pixel = { x: number; y: number };
+import { captureSnapshotFrame, setScreenshotMatcher, type ScreenshotAssertion, type SnapshotFrameOptions } from './screenshot-snapshot.js';
 
 interface FakeDevice {
   screen: Screen;
-  /** The `clip` of every screenshot the driver was asked for. */
-  clips: (ScreenshotOptions['clip'])[];
+  /** The options of every screenshot the driver was asked for. */
+  requests: (ScreenshotOptions | undefined)[];
 }
 
-// A white screenshot of the given size, with some pixels painted black.
-function screenshotOf(width: number, height: number, blackPixels: Pixel[] = []): Buffer {
-  const data = Buffer.alloc(width * height * 4, 0xff);
-  for (const { x, y } of blackPixels) {
-    Buffer.from(BLACK).copy(data, (y * width + x) * 4);
-  }
-  return encodePng({ width, height, data });
+type FakeDeviceSetup = {
+  /** Size of the screenshot the driver returns, in pixels. */
+  pixels?: { width: number; height: number };
+  screenSize?: ScreenSize;
+  elements?: ViewNode[];
+};
+
+// Just enough of a PNG for captureSnapshotFrame(), which reads only the size in its header.
+function pngHeaderOf(width: number, height: number): Buffer {
+  const png = Buffer.alloc(24);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png);
+  png.writeUInt32BE(13, 8);
+  png.write('IHDR', 12, 'latin1');
+  png.writeUInt32BE(width, 16);
+  png.writeUInt32BE(height, 20);
+  return png;
 }
 
-function pixelAt(png: Buffer, x: number, y: number): number[] {
-  const image = decodePng(png);
-  const offset = (y * image.width + x) * 4;
-  return [...image.data.subarray(offset, offset + 4)];
-}
-
-// A device that shows the given frames one after the other, then keeps showing the last one.
-// Its screen is 4x4 in screen coordinates.
-function deviceShowing(frames: Buffer[], hierarchy: ViewNode[] = []): FakeDevice {
-  const clips: (ScreenshotOptions['clip'])[] = [];
-  let shown = 0;
+// A 4x4 screen (in screen coordinates) whose screenshots are 4x4 pixels, unless told otherwise.
+function deviceWith(setup: FakeDeviceSetup = {}): FakeDevice {
+  const requests: (ScreenshotOptions | undefined)[] = [];
+  const pixels = setup.pixels ?? { width: 4, height: 4 };
   const driver = {
-    getViewHierarchy: async () => hierarchy,
-    getScreenSize: async () => ({ width: 4, height: 4, scale: 1 }),
+    getViewHierarchy: async () => setup.elements ?? [],
+    getScreenSize: async () => setup.screenSize ?? { width: 4, height: 4, scale: 1 },
     screenshot: async (opts?: ScreenshotOptions) => {
-      clips.push(opts?.clip);
-      const frame = frames[Math.min(shown, frames.length - 1)];
-      shown++;
-      return frame;
+      requests.push(opts);
+      return pngHeaderOf(pixels.width, pixels.height);
     },
   };
   // only the three calls above are reached by toHaveScreenshot()
-  return { screen: new Screen(driver as unknown as MobilewrightDriver), clips };
+  return { screen: new Screen(driver as unknown as MobilewrightDriver), requests };
 }
 
-function clockElement(): ViewNode {
-  return {
-    type: 'Text',
-    identifier: 'clock',
-    isVisible: true,
-    isEnabled: true,
-    bounds: { x: 1, y: 0, width: 2, height: 1 },
-    children: [],
-  };
+function textElement(identifier: string, bounds: Bounds): ViewNode {
+  return { type: 'Text', identifier, isVisible: true, isEnabled: true, bounds, children: [] };
 }
 
-// Installs a snapshot comparison that accepts everything and remembers what it was given.
-function recordComparisons(): SnapshotComparison[] {
-  const comparisons: SnapshotComparison[] = [];
-  setSnapshotComparator((comparison) => { comparisons.push(comparison); });
-  return comparisons;
+function recordAssertions(): ScreenshotAssertion[] {
+  const assertions: ScreenshotAssertion[] = [];
+  setScreenshotMatcher(async (assertion) => { assertions.push(assertion); });
+  return assertions;
 }
 
-async function failureOf(assertion: Promise<void>): Promise<Error> {
+async function failureOf(assertion: Promise<unknown>): Promise<Error> {
   try {
     await assertion;
   } catch (e) {
@@ -80,47 +65,46 @@ async function failureOf(assertion: Promise<void>): Promise<Error> {
   throw new Error('expected the assertion to fail');
 }
 
+const WHOLE_SCREEN: SnapshotFrameOptions = { scale: 'device', mask: [] };
+
 test.describe('toHaveScreenshot', () => {
-  test('compares the screenshot once two captures in a row are identical', async () => {
-    const midAnimation = screenshotOf(4, 4, [{ x: 0, y: 0 }]);
-    const settled = screenshotOf(4, 4);
-    const device = deviceShowing([midAnimation, settled]);
-    const comparisons = recordComparisons();
+  test('hands the name, the options, the negation and the expect timeout to the test runner', async () => {
+    const device = deviceWith();
+    const assertions = recordAssertions();
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png');
+    await mwExpect(device.screen).not.toHaveScreenshot(['checkout', 'order.png'], { maxDiffPixels: 3 });
 
-    expect(comparisons).toHaveLength(1);
-    expect(comparisons[0].name).toBe('order.png');
-    expect(comparisons[0].negated).toBe(false);
-    expect(comparisons[0].image.equals(settled)).toBe(true);
-    expect(device.clips).toHaveLength(3);
+    expect(assertions).toHaveLength(1);
+    expect(assertions[0].target).toBe(device.screen);
+    expect(assertions[0].nameOrOptions).toEqual(['checkout', 'order.png']);
+    expect(assertions[0].options).toEqual({ maxDiffPixels: 3 });
+    expect(assertions[0].negated).toBe(true);
+    expect(assertions[0].timeout).toBe(5000);
   });
 
-  test('fails when the screen keeps changing until the timeout', async () => {
-    const frames = [0, 1, 2, 3].map((x) => screenshotOf(4, 4, [{ x, y: 0 }]));
-    const device = deviceShowing([...frames, ...frames, ...frames]);
-    const comparisons = recordComparisons();
+  test('a name is optional, as in Playwright', async () => {
+    const device = deviceWith();
+    const assertions = recordAssertions();
 
-    const error = await failureOf(mwExpect(device.screen).toHaveScreenshot('order.png', { timeout: 150 }));
+    await mwExpect(device.screen).toHaveScreenshot();
+    await mwExpect(device.screen).toHaveScreenshot({ maxDiffPixels: 1 });
 
-    expect(error).toBeInstanceOf(ExpectError);
-    expect(error.message).toContain('Timeout 150ms exceeded while waiting for two identical screenshots in a row');
-    expect(comparisons).toHaveLength(0);
+    expect(assertions.map((assertion) => assertion.nameOrOptions)).toEqual([undefined, { maxDiffPixels: 1 }]);
   });
 
-  test('passes the comparison options and the negation to the comparison', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)]);
-    const comparisons = recordComparisons();
+  test('on a locator, the target is the locator', async () => {
+    const device = deviceWith();
+    const assertions = recordAssertions();
+    const clock = device.screen.getByTestId('clock');
 
-    await mwExpect(device.screen).not.toHaveScreenshot('order.png', { maxDiffPixels: 3, maxDiffPixelRatio: 0.1, threshold: 0.3 });
+    await mwExpect(clock).toHaveScreenshot('clock.png');
 
-    expect(comparisons[0].negated).toBe(true);
-    expect(comparisons[0].options).toEqual({ maxDiffPixels: 3, maxDiffPixelRatio: 0.1, threshold: 0.3 });
+    expect(assertions[0].target).toBe(clock);
   });
 
   test('a failed comparison fails the assertion with its message', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)]);
-    setSnapshotComparator(() => { throw new Error('12 pixels are different'); });
+    const device = deviceWith();
+    setScreenshotMatcher(async () => { throw new Error('12 pixels are different'); });
 
     const error = await failureOf(mwExpect(device.screen).toHaveScreenshot('order.png'));
 
@@ -129,8 +113,8 @@ test.describe('toHaveScreenshot', () => {
   });
 
   test('expect.soft records a failed comparison and lets the test continue', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)]);
-    setSnapshotComparator(() => { throw new Error('12 pixels are different'); });
+    const device = deviceWith();
+    setScreenshotMatcher(async () => { throw new Error('12 pixels are different'); });
     const softFailures: string[] = [];
     setSoftFailureHandler((error) => { softFailures.push(error.message); });
 
@@ -142,118 +126,97 @@ test.describe('toHaveScreenshot', () => {
 
     expect(softFailures).toEqual(['12 pixels are different']);
   });
+});
 
-  test('a mask rectangle covers that part of the screenshot', async () => {
-    const statusBar = { x: 0, y: 0, width: 4, height: 1 };
-    const device = deviceShowing([screenshotOf(4, 4, [{ x: 2, y: 0 }, { x: 2, y: 2 }])]);
-    const comparisons = recordComparisons();
+test.describe('captureSnapshotFrame', () => {
+  test('a mask rectangle becomes the pixels it covers', async () => {
+    const device = deviceWith();
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [statusBar] });
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [{ x: 0, y: 0, width: 4, height: 1 }] });
 
-    const compared = comparisons[0].image;
-    expect(pixelAt(compared, 0, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 3, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 0, 1)).toEqual(WHITE);
-    expect(pixelAt(compared, 2, 2)).toEqual(BLACK);
-  });
-
-  test('what changes under a mask does not keep the screen from settling', async () => {
-    const statusBar = { x: 0, y: 0, width: 4, height: 1 };
-    const frames = [0, 1, 2, 3].map((x) => screenshotOf(4, 4, [{ x, y: 0 }]));
-    const device = deviceShowing(frames);
-    const comparisons = recordComparisons();
-
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [statusBar] });
-
-    expect(comparisons).toHaveLength(1);
-    expect(device.clips).toHaveLength(2);
+    expect(frame.masks).toEqual([{ left: 0, top: 0, right: 4, bottom: 1 }]);
   });
 
   test('a mask is scaled to a screenshot that has more pixels than the screen has points', async () => {
-    const twoPixelsPerPoint = screenshotOf(8, 8);
-    const device = deviceShowing([twoPixelsPerPoint]);
-    const comparisons = recordComparisons();
+    const device = deviceWith({ pixels: { width: 8, height: 8 } });
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [{ x: 1, y: 1, width: 1, height: 1 }] });
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [{ x: 1, y: 1, width: 1, height: 1 }] });
 
-    const compared = comparisons[0].image;
-    expect(pixelAt(compared, 2, 2)).toEqual(MASKED);
-    expect(pixelAt(compared, 3, 3)).toEqual(MASKED);
-    expect(pixelAt(compared, 1, 1)).toEqual(WHITE);
-    expect(pixelAt(compared, 4, 4)).toEqual(WHITE);
+    expect(frame.masks).toEqual([{ left: 2, top: 2, right: 4, bottom: 4 }]);
   });
 
   test('a mask with a fractional size covers every pixel it touches', async () => {
-    const threePixelsPerPoint = screenshotOf(12, 12);
-    const device = deviceShowing([threePixelsPerPoint]);
-    const comparisons = recordComparisons();
+    const device = deviceWith({ pixels: { width: 12, height: 12 } });
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [{ x: 0.5, y: 0, width: 0.5, height: 1 }] });
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [{ x: 0.5, y: 0, width: 0.5, height: 1 }] });
 
-    const compared = comparisons[0].image;
-    expect(pixelAt(compared, 0, 0)).toEqual(WHITE);
-    expect(pixelAt(compared, 1, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 2, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 3, 0)).toEqual(WHITE);
+    expect(frame.masks).toEqual([{ left: 1, top: 0, right: 3, bottom: 3 }]);
+  });
+
+  test('a mask locator covers every element it finds', async () => {
+    const device = deviceWith({ elements: [textElement('badge', { x: 0, y: 0, width: 1, height: 1 }), textElement('badge', { x: 2, y: 2, width: 1, height: 1 })] });
+
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [device.screen.getByTestId('badge')] });
+
+    expect(frame.masks).toEqual([{ left: 0, top: 0, right: 1, bottom: 1 }, { left: 2, top: 2, right: 3, bottom: 3 }]);
+  });
+
+  test('a mask locator that finds nothing covers nothing', async () => {
+    const device = deviceWith();
+
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [device.screen.getByTestId('clock')] });
+
+    expect(frame.masks).toEqual([]);
   });
 
   test('refuses a mask that is neither a locator nor a rectangle', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)]);
-    recordComparisons();
-    const notARectangle = { x: 0, y: 0, width: Number.NaN, height: 1 };
+    const device = deviceWith();
+    const notARectangle = { x: 0, y: 0 } as Bounds;
 
-    const error = await failureOf(mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [notARectangle] }));
+    const error = await failureOf(captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [notARectangle] }));
 
     expect(error.message).toContain('mask must be a locator from screen.getBy...() or a rectangle { x, y, width, height }');
   });
 
-  test('a mask locator covers the element it finds', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)], [clockElement()]);
-    const comparisons = recordComparisons();
+  test('refuses to place a mask when the driver reports no screen size', async () => {
+    const device = deviceWith({ screenSize: { width: 0, height: 0, scale: 1 } });
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [device.screen.getByTestId('clock')] });
+    const error = await failureOf(captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, mask: [{ x: 0, y: 0, width: 1, height: 1 }] }));
 
-    const compared = comparisons[0].image;
-    expect(pixelAt(compared, 0, 0)).toEqual(WHITE);
-    expect(pixelAt(compared, 1, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 2, 0)).toEqual(MASKED);
-    expect(pixelAt(compared, 3, 0)).toEqual(WHITE);
+    expect(error.message).toContain('cannot place a mask: the driver reported no screen size');
   });
 
-  test('a mask locator that finds nothing covers nothing', async () => {
-    const device = deviceShowing([screenshotOf(4, 4)]);
-    const comparisons = recordComparisons();
+  test('on a locator, captures only the element and places masks inside it', async () => {
+    const device = deviceWith({ pixels: { width: 2, height: 1 }, elements: [textElement('clock', { x: 1, y: 0, width: 2, height: 1 })] });
 
-    await mwExpect(device.screen).toHaveScreenshot('order.png', { mask: [device.screen.getByTestId('clock')] });
+    const frame = await captureSnapshotFrame(device.screen.getByTestId('clock'), { ...WHOLE_SCREEN, mask: [{ x: 2, y: 0, width: 1, height: 1 }] });
 
-    const compared = decodePng(comparisons[0].image);
-    expect(compared.data.every((byte) => byte === 255)).toBe(true);
+    expect(device.requests[0]?.clip).toEqual({ x: 1, y: 0, width: 2, height: 1 });
+    expect(frame.masks).toEqual([{ left: 1, top: 0, right: 2, bottom: 1 }]);
   });
 
-  test('on a locator, captures only the element', async () => {
-    const device = deviceShowing([screenshotOf(2, 1)], [clockElement()]);
-    const comparisons = recordComparisons();
+  test('clip captures only that part of the screen', async () => {
+    const device = deviceWith({ pixels: { width: 2, height: 2 } });
 
-    await mwExpect(device.screen.getByTestId('clock')).toHaveScreenshot('clock.png');
+    const frame = await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, clip: { x: 2, y: 2, width: 2, height: 2 }, mask: [{ x: 0, y: 0, width: 3, height: 3 }] });
 
-    expect(comparisons[0].name).toBe('clock.png');
-    expect(device.clips).toEqual([
-      { x: 1, y: 0, width: 2, height: 1 },
-      { x: 1, y: 0, width: 2, height: 1 },
-    ]);
+    expect(device.requests[0]?.clip).toEqual({ x: 2, y: 2, width: 2, height: 2 });
+    expect(frame.masks).toEqual([{ left: 0, top: 0, right: 1, bottom: 1 }]);
   });
 
-  for (const name of ['../order.png', '/tmp/order.png', 'screens/order.png', 'screens\\order.png', 'order.jpg', 'order', '.png', 'or\0der.png', `${'o'.repeat(101)}.png`]) {
-    const shown = name.length > 50 ? 'a very long name' : JSON.stringify(name);
-    test(`refuses the snapshot name ${shown} without taking a screenshot`, async () => {
-      const device = deviceShowing([screenshotOf(4, 4)]);
-      const comparisons = recordComparisons();
+  test('scale css asks the driver for one pixel per screen point', async () => {
+    const device = deviceWith({ screenSize: { width: 4, height: 4, scale: 3 } });
 
-      const error = await failureOf(mwExpect(device.screen).toHaveScreenshot(name));
+    await captureSnapshotFrame(device.screen, { ...WHOLE_SCREEN, scale: 'css' });
 
-      expect(error.message).toContain('needs a file name ending in .png, with no directories');
-      expect(device.clips).toHaveLength(0);
-      expect(comparisons).toHaveLength(0);
-    });
-  }
+    expect(device.requests[0]?.scale).toBeCloseTo(1 / 3);
+  });
+
+  test('scale device keeps every pixel', async () => {
+    const device = deviceWith({ screenSize: { width: 4, height: 4, scale: 3 } });
+
+    await captureSnapshotFrame(device.screen, WHOLE_SCREEN);
+
+    expect(device.requests[0]?.scale).toBeUndefined();
+  });
 });

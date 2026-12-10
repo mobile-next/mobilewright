@@ -107,12 +107,6 @@ export function snapshotSuffixFor(projectName: string, platform: string | undefi
   return namedAfterPlatform.test(projectName) ? '' : platform;
 }
 
-/** Playwright words a failed comparison for what it was given: expect(Buffer).toMatchSnapshot(expected). */
-export function inToHaveScreenshotWords(message: string): string {
-  const [header, ...rest] = message.split('\n');
-  return [header.replace('Buffer', 'screenshot').replace('toMatchSnapshot', 'toHaveScreenshot'), ...rest].join('\n');
-}
-
 export function connectOptionsFor(handle: AllocatedDevice, merged: MobilewrightConfig) {
   return {
     platform: handle.platform,

@@ -70,7 +70,7 @@ The first run has nothing to compare with. It stores the screenshot and fails th
 When the screen differs, the test fails and the report has three images: the expected one, the actual one, and a diff with the changed pixels in red.
 
 ```
-ExpectError: expect(screenshot).toHaveScreenshot(expected) failed
+ExpectError: expect(page).toHaveScreenshot(expected) failed
 
   317 pixels (ratio 0.01 of all image pixels) are different.
 
@@ -87,17 +87,39 @@ await expect(screen.getByTestId('cart')).toHaveScreenshot('cart.png');
 
 ### Wait for the screen to settle
 
-Before comparing, Mobilewright takes screenshots until two in a row are identical, so a transition that is still running does not end up in the comparison. If the screen keeps changing for the whole timeout (5 seconds by default, or `{ timeout }`), the assertion fails and says so. Mask what never stops moving, such as a spinner or a video.
+As in Playwright, the assertion passes as soon as a screenshot matches the snapshot. Until then it keeps taking screenshots, and once two in a row are identical it compares the last one, so a transition that is still running does not end up in the comparison. If the screen keeps changing for the whole timeout (5 seconds by default, or `{ timeout }`), the assertion fails with `Failed to take two consecutive stable screenshots.` Mask what never stops moving, such as a spinner or a video.
 
-### Allow small differences
+### Name
+
+The name is optional. Without one, Playwright names the snapshot after the test, with a number for each unnamed snapshot in it. An array puts the snapshot in a folder:
+
+```typescript
+await expect(screen).toHaveScreenshot();                          // the-order-screen-looks-right-1-ios.png
+await expect(screen).toHaveScreenshot(['checkout', 'order.png']); // checkout/order-ios.png
+```
+
+### Options
 
 | Option | Description |
 |--------|-------------|
 | `maxDiffPixels` | How many pixels may differ. Default: `0`. |
 | `maxDiffPixelRatio` | The share of pixels that may differ, between `0` and `1`. Default: `0`. |
 | `threshold` | How different two colors may be and still count as the same pixel, between `0` (strict) and `1` (lax). Default: `0.2`. |
-| `timeout` | How long the screen may take to settle, in milliseconds. |
-| `mask` | Locators and rectangles to cover before comparing. Only on `expect(screen)`. |
+| `timeout` | How long the screen may take to settle, in milliseconds. Default: the `expect` timeout. |
+| `mask` | Locators and rectangles to cover before comparing. |
+| `maskColor` | Color of the mask, as `#rgb` or `#rrggbb`. Default: `#FF00FF`. |
+| `scale` | `'css'` takes one pixel per screen point, so an iPhone with a 3x screen gives a third of its pixels. `'device'` keeps every pixel. Default: `'css'`. |
+| `clip` | Only this rectangle of the screen, in screen coordinates. Only on `expect(screen)`. |
+
+Defaults for every call go under `expect.toHaveScreenshot` in the config, as in Playwright:
+
+```typescript
+export default defineConfig({
+  expect: {
+    toHaveScreenshot: { maxDiffPixelRatio: 0.01 },
+  },
+});
+```
 
 ```typescript
 await expect(screen).toHaveScreenshot('order.png', { maxDiffPixelRatio: 0.01 });
@@ -105,7 +127,7 @@ await expect(screen).toHaveScreenshot('order.png', { maxDiffPixelRatio: 0.01 });
 
 ### Mask what changes
 
-`mask` covers parts of the screen with a pink box, in the stored screenshot and in every later one, so whatever is under it never causes a difference. Pass locators, rectangles, or both. A rectangle uses the same coordinates as `screen.tap()` and `locator.boundingBox()`. A locator that finds no visible element covers nothing.
+`mask` covers parts of the screen with a box in `maskColor`, in the stored screenshot and in every later one, so whatever is under it never causes a difference. Pass locators, rectangles, or both. A rectangle uses the same coordinates as `screen.tap()` and `locator.boundingBox()`. A locator that finds no visible element covers nothing.
 
 ```typescript
 await expect(screen).toHaveScreenshot('order.png', {
@@ -126,11 +148,11 @@ test('the order screen looks right', async ({ screen, device }) => {
 });
 ```
 
-Mobilewright does not know how tall the status bar is: it depends on the device and its OS version. As examples, we measured 62 on an iPhone 18 Pro simulator (iOS 27) and 142 on a Pixel 9 emulator. To find yours, look at an element of your app that sits right under the status bar: the `y` of its `boundingBox()` is where the status bar ends. If you measure a screenshot instead, remember that the rectangle is in screen coordinates, not screenshot pixels: an iPhone 18 Pro screenshot is three times its screen size, so 186 pixels there are 62.
+Mobilewright does not know how tall the status bar is: it depends on the device and its OS version. As examples, we measured 62 on an iPhone 18 Pro simulator (iOS 27) and 142 on a Pixel 9 emulator. To find yours, look at an element of your app that sits right under the status bar: the `y` of its `boundingBox()` is where the status bar ends. If you measure a screenshot instead, remember that the rectangle is in screen coordinates, not screenshot pixels: an iPhone 18 Pro screenshot taken with `screen.screenshot()` is three times its screen size, so 186 pixels there are 62.
 
 ### One snapshot per device
 
-A screenshot depends on the device: its model, its OS version and its screen size. By default, snapshots are stored in a folder next to the test file (`snapshotPathTemplate` in the config changes where). The file name carries the project name and the platform of the device (once, when the project is already named after its platform), and not the operating system of the machine that runs the test:
+A screenshot depends on the device: its model, its OS version and its screen size. By default, snapshots are stored in a folder next to the test file (`snapshotPathTemplate`, or `expect.toHaveScreenshot.pathTemplate`, in the config changes where). The file name carries the project name and the platform of the device (once, when the project is already named after its platform), and not the operating system of the machine that runs the test:
 
 ```
 tests/
@@ -140,7 +162,7 @@ tests/
     order-pixel-9-android.png  # project "pixel-9", an Android device
 ```
 
-Give each device its own [project](../test/projects.md), and keep the device of a project fixed (the same model and OS version on your machine and in CI). A snapshot taken on one device does not match another: a different screen size fails with `Expected an image 1206px by 2622px, received 1080px by 2424px`.
+Give each device its own [project](../test/projects.md), and keep the device of a project fixed (the same model and OS version on your machine and in CI). A snapshot taken on one device does not match another: a different screen size fails with `Expected an image 402px by 874px, received 412px by 923px`.
 
 ### Update snapshots
 
@@ -154,7 +176,7 @@ This rewrites the snapshots that no longer match. `--update-snapshots=all` rewri
 
 ### Not supported
 
-- A screenshot longer than the screen (scrolling to capture a whole list).
+- A screenshot longer than the screen (scrolling to capture a whole list): `fullPage`.
 - Web view pages: `expect(page).toHaveScreenshot()` and web locators. Take the screenshot of the screen or of the native web view element.
-- `mask` on `expect(locator)`.
-- Defaults under `expect.toHaveScreenshot` in the config. Pass the options to each call.
+- Options that only make sense in a browser: `omitBackground`, `stylePath`, `animations` and `caret`. Turn animations off for the whole project with `use.animations` instead.
+- `.webp` snapshots.

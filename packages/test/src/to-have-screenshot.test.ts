@@ -1,10 +1,16 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
+import { stripVTControlCharacters } from 'node:util';
 import { Screen } from '@mobilewright/core';
-import type { MobilewrightDriver } from '@mobilewright/protocol';
+import { createRequire } from 'node:module';
+import type { MobilewrightDriver, ViewNode } from '@mobilewright/protocol';
 import { expect } from './fixtures.js';
-import { devicePlatformIn, inToHaveScreenshotWords, snapshotSuffixFor } from './fixture-helpers.js';
+import { devicePlatformIn, snapshotSuffixFor } from './fixture-helpers.js';
 import { testWithoutDevice as test } from './test-without-device.js';
+
+type PngCodec = { sync: { read(png: Buffer): { width: number; height: number; data: Buffer } } };
+// Playwright's bundled PNG codec, to look at the pixels of a stored snapshot
+const { PNG }: { PNG: PngCodec } = createRequire(import.meta.url)('playwright-core/lib/utilsBundle');
 
 // 8x8 PNG screenshots of a pretend order screen. All white, except where the name says otherwise.
 const ORDER_SCREEN = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAD0lEQVR4nGP4TwAwjAwFAIS1/wF0QtmAAAAAAElFTkSuQmCC', 'base64');
@@ -15,21 +21,48 @@ const ORDER_SCREEN_AT_9_41 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAA
 const ORDER_SCREEN_AT_9_42 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAFUlEQVR4nGOIior6jw8z/CcAhocCAIeU74nzviqSAAAAAElFTkSuQmCC', 'base64');
 const STATUS_BAR = { x: 0, y: 0, width: 8, height: 1 };
 
-function screenShowing(screenshot: Buffer): Screen {
+// The order screen's quantity field: the 2x2 square in the middle.
+const QUANTITY: ViewNode = { type: 'Text', identifier: 'quantity', isVisible: true, isEnabled: true, bounds: { x: 3, y: 3, width: 2, height: 2 }, children: [] };
+
+// An 8x8 screen that shows the given screenshots one after the other, then keeps showing the last one.
+function screenShowing(...screenshots: Buffer[]): Screen {
+  let shown = 0;
   const driver = {
-    getViewHierarchy: async () => [],
+    getViewHierarchy: async () => [QUANTITY],
     getScreenSize: async () => ({ width: 8, height: 8, scale: 1 }),
-    screenshot: async () => screenshot,
+    screenshot: async () => screenshots[Math.min(shown++, screenshots.length - 1)],
   };
   // only the three calls above are reached by toHaveScreenshot()
   return new Screen(driver as unknown as MobilewrightDriver);
 }
 
+// A screen that never shows the same thing twice in a row.
+function screenThatKeepsChanging(): Screen {
+  const frames = [ORDER_SCREEN, ORDER_SCREEN_WITH_ANOTHER_QUANTITY];
+  return screenShowing(...Array.from({ length: 50 }, (_, i) => frames[i % 2]));
+}
+
+function pixelAt(png: Buffer, x: number, y: number): number[] {
+  const image = PNG.sync.read(png);
+  const offset = (y * image.width + x) * 4;
+  return [...image.data.subarray(offset, offset + 4)];
+}
+
 // The snapshot directory is the same on every run, so each test starts by removing its own snapshot.
-function forgetSnapshot(name: string): string {
-  const path = test.info().snapshotPath(name);
+function forgetSnapshot(...name: string[]): string {
+  const path = test.info().snapshotPath(...name);
   rmSync(path, { force: true });
   return path;
+}
+
+// For a snapshot whose name Playwright makes up, so the full name is not known in advance.
+function forgetSnapshotsNamedAfter(part: string): void {
+  const directory = dirname(test.info().snapshotPath('any.png'));
+  for (const file of existsSync(directory) ? readdirSync(directory) : []) {
+    if (file.includes(part)) {
+      rmSync(join(directory, file));
+    }
+  }
 }
 
 // Writing a missing snapshot marks the test failed, so each test undoes that once it has
@@ -149,6 +182,82 @@ test.describe('toHaveScreenshot with the Playwright runner', () => {
     expect(errors[0]).toContain('4 pixels');
   });
 
+  test('passes as soon as a screenshot matches the snapshot, even while the screen keeps changing', async () => {
+    storeSnapshot('busy.png', ORDER_SCREEN);
+
+    await expect(screenThatKeepsChanging()).toHaveScreenshot('busy.png', { timeout: 1000 });
+
+    expect(takeRecordedErrors()).toHaveLength(0);
+  });
+
+  test('without a snapshot, waits for two identical screenshots in a row', async () => {
+    forgetSnapshot('settled.png');
+
+    await expect(screenShowing(ORDER_SCREEN_WITH_ANOTHER_QUANTITY, ORDER_SCREEN, ORDER_SCREEN)).toHaveScreenshot('settled.png');
+
+    takeRecordedErrors();
+    expect(readFileSync(test.info().snapshotPath('settled.png')).equals(ORDER_SCREEN)).toBe(true);
+  });
+
+  test('fails when the screen never settles within the timeout', async () => {
+    forgetSnapshot('never-settles.png');
+
+    const message = await failureOf(expect(screenThatKeepsChanging()).toHaveScreenshot('never-settles.png', { timeout: 500 }));
+
+    expect(message).toContain('Failed to take two consecutive stable screenshots.');
+    expect(message).toContain('Timeout 500ms exceeded');
+  });
+
+  test('without a name, the snapshot is named after the test, as in Playwright', async () => {
+    forgetSnapshotsNamedAfter('-as-in-Playwright-1-');
+
+    await expect(screenShowing(ORDER_SCREEN)).toHaveScreenshot();
+
+    const [firstRun] = takeRecordedErrors();
+    const snapshotPath = /doesn't exist at (.*), writing actual/.exec(firstRun)?.[1] ?? '';
+    expect(basename(snapshotPath)).toMatch(/-as-in-Playwright-1-unit-\w+\.png$/);
+    expect(existsSync(snapshotPath)).toBe(true);
+    rmSync(snapshotPath);
+  });
+
+  test('a name array puts the snapshot in a folder, as in Playwright', async () => {
+    const snapshotPath = forgetSnapshot('checkout', 'order.png');
+
+    await expect(screenShowing(ORDER_SCREEN)).toHaveScreenshot(['checkout', 'order.png']);
+
+    takeRecordedErrors();
+    expect(existsSync(snapshotPath)).toBe(true);
+  });
+
+  test('maskColor paints the mask in that color', async () => {
+    const snapshotPath = forgetSnapshot('mask-color.png');
+
+    await expect(screenShowing(ORDER_SCREEN)).toHaveScreenshot('mask-color.png', { mask: [STATUS_BAR], maskColor: '#00f' });
+
+    takeRecordedErrors();
+    expect(pixelAt(readFileSync(snapshotPath), 0, 0)).toEqual([0, 0, 255, 255]);
+    expect(pixelAt(readFileSync(snapshotPath), 0, 1)).toEqual([255, 255, 255, 255]);
+  });
+
+  test('the default mask color is Playwright\'s magenta', async () => {
+    const snapshotPath = forgetSnapshot('mask-default-color.png');
+
+    await expect(screenShowing(ORDER_SCREEN)).toHaveScreenshot('mask-default-color.png', { mask: [STATUS_BAR] });
+
+    takeRecordedErrors();
+    expect(pixelAt(readFileSync(snapshotPath), 0, 0)).toEqual([255, 0, 255, 255]);
+  });
+
+  test('on a locator, the failure names the locator and the difference', async () => {
+    storeSnapshot('quantity.png', ORDER_SCREEN);
+    const screen = screenShowing(ORDER_SCREEN_WITH_ANOTHER_QUANTITY);
+
+    const message = await failureOf(expect(screen.getByTestId('quantity')).toHaveScreenshot('quantity.png'));
+
+    expect(stripVTControlCharacters(message)).toContain('expect(locator).toHaveScreenshot(expected) failed');
+    expect(message).toContain('4 pixels');
+  });
+
   test('the snapshot file is named after the project and the device platform, not the platform of the host', async () => {
     test.info().annotations.push({ type: 'device.platform', description: 'ios' });
     const hostNamedPath = forgetSnapshot('named.png');
@@ -194,17 +303,5 @@ test.describe('snapshotSuffixFor', () => {
 
   test('is undefined for anything that is not a platform, so it never reaches a file path', () => {
     expect(snapshotSuffixFor('unit', '../../elsewhere')).toBeUndefined();
-  });
-});
-
-test.describe('inToHaveScreenshotWords', () => {
-  test('leaves the rest of the message alone', () => {
-    expect(inToHaveScreenshotWords('Screenshot comparison failed:\n\n  Snapshot: Buffer toMatchSnapshot.png'))
-      .toBe('Screenshot comparison failed:\n\n  Snapshot: Buffer toMatchSnapshot.png');
-  });
-
-  test('names the assertion the test called', () => {
-    expect(inToHaveScreenshotWords('expect(Buffer).toMatchSnapshot(expected) failed\n\n  4 pixels are different.'))
-      .toBe('expect(screenshot).toHaveScreenshot(expected) failed\n\n  4 pixels are different.');
   });
 });

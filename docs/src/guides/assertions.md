@@ -94,7 +94,7 @@ await expect(screen.getByTestId('cart')).toHaveScreenshot('cart.png');
 
 | Assertion | Passes when |
 |-----------|-------------|
-| `toHaveScreenshot(name)` | The screen, or the element, looks like the stored screenshot. See [Visual comparisons](./screenshots.md#visual-comparisons) |
+| `toHaveScreenshot([name], [options])` | The screen, or the element, looks like the stored screenshot. See [Visual comparisons](./screenshots.md#visual-comparisons) |
 
 ## Negation
 
