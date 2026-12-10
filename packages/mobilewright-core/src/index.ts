@@ -8,7 +8,7 @@ export { App } from './app.js';
 export { MobileWebViewPage, MobileWebViewPage as Page } from './page.js';
 export { MobileWebViewLocator, MobileWebViewLocator as WebLocator, MobileWebViewFrameLocator, type WebViewNativeInput } from './web-locator.js';
 export { expect, ExpectError, setSoftFailureHandler, setDefaultStepFn, type ExpectOptions, type ExpectTextOptions, type SoftFailureHandler } from './expect.js';
-export { setScreenshotMatcher, captureSnapshotFrame, type ScreenshotAssertion, type ScreenshotMask, type ScreenshotMatcher, type ToHaveScreenshotOptions, type ScreenToHaveScreenshotOptions, type ToHaveScreenshotNameOrOptions, type SnapshotName, type SnapshotFrame, type PixelArea } from './screenshot-snapshot.js';
+export { setScreenshotMatcher, type ScreenshotAssertion, type ScreenshotMask, type LocatorAssertionsToHaveScreenshotOptions, type ScreenAssertionsToHaveScreenshotOptions } from './screenshot-snapshot.js';
 export { queryAll, ROLE_TYPE_MAP, bareTypeName, type LocatorStrategy, type Role } from './query-engine.js';
 export { sleep } from './sleep.js';
 export type { HardwareButton } from '@mobilewright/protocol';

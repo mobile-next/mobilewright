@@ -9,7 +9,7 @@ import type { Screen } from './screen.js';
 export type ScreenshotMask = Locator | Bounds;
 
 /** Options of expect(locator).toHaveScreenshot(), as in Playwright. */
-export interface ToHaveScreenshotOptions {
+export interface LocatorAssertionsToHaveScreenshotOptions {
   /** How long the screen may take to stop changing, in ms. Default: the expect timeout. */
   timeout?: number;
   /** How many pixels may differ. Default: 0. */
@@ -18,56 +18,64 @@ export interface ToHaveScreenshotOptions {
   maxDiffPixelRatio?: number;
   /** How different two colors may be and still count as the same pixel, between 0 (strict) and 1 (lax). Default: 0.2. */
   threshold?: number;
-  /** Locators and rectangles to cover with `maskColor` before comparing, such as the status bar. */
+  /**
+   * Locators to cover with `maskColor` before comparing. Unlike Playwright, a mask can also be a
+   * rectangle in screen coordinates, for what no locator finds, such as the status bar.
+   */
   mask?: ScreenshotMask[];
   /** Color of the mask, as #rgb or #rrggbb. Default: '#FF00FF'. */
   maskColor?: string;
-  /** 'css' (default) takes one pixel per screen point, so a 3x iPhone gives a third of the pixels. 'device' keeps every pixel. */
+  /**
+   * Playwright's names for the two pixel densities: 'css' (default) takes one pixel per screen point,
+   * so a 3x iPhone gives a third of the pixels. 'device' keeps every pixel.
+   */
   scale?: 'css' | 'device';
 }
 
-/** Options of expect(screen).toHaveScreenshot(), as in Playwright's expect(page). */
-export interface ScreenToHaveScreenshotOptions extends ToHaveScreenshotOptions {
+/** Options of expect(screen).toHaveScreenshot(), as in Playwright's PageAssertionsToHaveScreenshotOptions. */
+export interface ScreenAssertionsToHaveScreenshotOptions extends LocatorAssertionsToHaveScreenshotOptions {
   /** Only this part of the screen, in screen coordinates. */
   clip?: Bounds;
 }
 
 /** Playwright's file name forms: 'order.png', or ['checkout', 'order.png'] for checkout/order.png. */
-export type SnapshotName = string | string[];
+type SnapshotName = string | readonly string[];
 
-/** toHaveScreenshot(options) with no name: the name comes from the options, or from the test's title. */
-export type ToHaveScreenshotNameOrOptions<Options> = SnapshotName | (Options & { name?: SnapshotName });
-
+/** @internal What toHaveScreenshot() hands to the test runner. */
 export interface ScreenshotAssertion {
   target: Screen | Locator;
-  nameOrOptions?: ToHaveScreenshotNameOrOptions<ScreenToHaveScreenshotOptions>;
-  options?: ScreenToHaveScreenshotOptions;
+  /** Undefined when toHaveScreenshot() is called without a name: the name comes from the test's title. */
+  name?: SnapshotName;
+  options?: ScreenAssertionsToHaveScreenshotOptions;
   negated: boolean;
   /** The expect timeout, for when the options give none. */
   timeout: number;
+  /** One screenshot of the target, with where its masks are right now. */
+  capture(opts: SnapshotFrameOptions): Promise<SnapshotFrame>;
 }
 
 /**
  * Runs toHaveScreenshot(). Snapshots belong to the test run (where they are stored, whether to
  * update them, where the diff goes), so the test runner installs this.
  */
-export type ScreenshotMatcher = (assertion: ScreenshotAssertion) => Promise<void>;
+type ScreenshotMatcher = (assertion: ScreenshotAssertion) => Promise<void>;
 
 // module-level hook, like the soft failure handler in expect.ts: the test runner installs it once per worker
 let screenshotMatcher: ScreenshotMatcher = async () => {
   throw new Error('toHaveScreenshot() needs the Mobilewright test runner: import { test, expect } from \'@mobilewright/test\'');
 };
 
+/** @internal Installed by @mobilewright/test, which runs Playwright's own matcher. */
 export function setScreenshotMatcher(matcher: ScreenshotMatcher): void {
   screenshotMatcher = matcher;
 }
 
-export function matchScreenshot(assertion: ScreenshotAssertion): Promise<void> {
-  return screenshotMatcher(assertion);
+export function matchScreenshot(target: Screen | Locator, assertion: Omit<ScreenshotAssertion, 'target' | 'capture'>): Promise<void> {
+  return screenshotMatcher({ ...assertion, target, capture: (opts) => captureSnapshotFrame(target, opts) });
 }
 
 /** A rectangle of screenshot pixels, right and bottom excluded. */
-export interface PixelArea {
+interface PixelArea {
   left: number;
   top: number;
   right: number;

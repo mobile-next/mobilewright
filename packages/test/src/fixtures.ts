@@ -78,11 +78,12 @@ interface PlaywrightScreenshotAssertions {
 // compares the snapshot, and attaches expected, actual and diff. Mobilewright only takes the screenshots.
 // Where a browser test has the host's platform in the file name, this has the device's: the screenshot
 // depends on the device, not on the machine running the test.
-async function matchWithPlaywright({ target, nameOrOptions, options, negated, timeout }: ScreenshotAssertion): Promise<void> {
+async function matchWithPlaywright(assertion: ScreenshotAssertion): Promise<void> {
+  const { name, options, negated, timeout } = assertion;
   const testInfo = base.info();
-  const receiver: PlaywrightScreenshotAssertions = playwrightExpect.configure({ timeout })(playwrightReceiverFor(target)) as unknown as PlaywrightScreenshotAssertions;
+  const receiver: PlaywrightScreenshotAssertions = playwrightExpect.configure({ timeout })(playwrightReceiverFor(assertion)) as unknown as PlaywrightScreenshotAssertions;
   const assertions = negated ? receiver.not : receiver;
-  const args = nameOrOptions === undefined ? [options ?? {}] : [nameOrOptions, options ?? {}];
+  const args = name === undefined ? [options ?? {}] : [name, options ?? {}];
   const hostSuffix = testInfo.snapshotSuffix;
   const errorsBefore = testInfo.errors.length;
   // the matcher reads the suffix before its first await; restored once it is done, so a snapshot

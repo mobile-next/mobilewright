@@ -127,8 +127,8 @@ export interface MobilewrightConfig {
   outputDir?: string;
   /** Where toHaveScreenshot() snapshots are stored, as in Playwright. Default: '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}{-projectName}{-snapshotSuffix}{ext}'. */
   snapshotPathTemplate?: string;
-  /** Which snapshots to write, as `mobilewright test --update-snapshots` does. Default: 'missing'. */
-  updateSnapshots?: 'all' | 'changed' | 'missing' | 'none';
+  /** Which snapshots to write, as `mobilewright test --update-snapshots` does. 'default' writes the missing ones, as Playwright does. Default: 'missing'. */
+  updateSnapshots?: 'all' | 'changed' | 'missing' | 'none' | 'default';
   /** Per-test timeout in ms. */
   timeout?: number;
   /** Hard cap on the entire test suite run in ms. */

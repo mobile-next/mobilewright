@@ -64,7 +64,7 @@ Flags override the matching option in `mobilewright.config.ts`.
 | `--shard <x/n>` | Run only shard `x` of `n`, e.g. `1/3` — see [Sharding](./sharding.md) |
 | `--pass-with-no-tests` | Exit with code 0 when no tests are found |
 | `--list` | List all tests without running them |
-| `-u, --update-snapshots [mode]` | Update [`toHaveScreenshot()`](../guides/screenshots.md#visual-comparisons) snapshots with actual results: `all`, `changed`, `missing` or `none`. Without a mode: `changed` |
+| `-u, --update-snapshots [mode]` | Update [`toHaveScreenshot()`](../guides/screenshots.md#visual-comparisons) snapshots with actual results: `all`, `changed`, `missing`, `none` or `default` (same as `missing`). Without a mode: `changed` |
 
 ## Show report
 

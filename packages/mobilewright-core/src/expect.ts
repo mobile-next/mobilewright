@@ -9,9 +9,8 @@ import { filterStack, runStep } from './stackTrace.js';
 import { textValue, type FrameExpectParams } from './web-expect-matcher.js';
 import {
   matchScreenshot,
-  type ScreenToHaveScreenshotOptions,
-  type ToHaveScreenshotNameOrOptions,
-  type ToHaveScreenshotOptions,
+  type LocatorAssertionsToHaveScreenshotOptions,
+  type ScreenAssertionsToHaveScreenshotOptions,
 } from './screenshot-snapshot.js';
 
 const DEFAULT_TIMEOUT = 5_000;
@@ -395,16 +394,23 @@ async function retryAssertion<T>(
   }
 }
 
+// toHaveScreenshot('order.png') or toHaveScreenshot(['checkout', 'order.png']), as opposed to toHaveScreenshot(options)
+function isSnapshotName(nameOrOptions: unknown): nameOrOptions is string | readonly string[] {
+  return typeof nameOrOptions === 'string' || Array.isArray(nameOrOptions);
+}
+
 // Shared by expect(screen) and expect(locator): the test runner compares, stores and updates the snapshot.
 async function assertScreenshot(
   target: Screen | Locator,
   negated: boolean,
   timeout: number,
-  nameOrOptions: ToHaveScreenshotNameOrOptions<ScreenToHaveScreenshotOptions> | undefined,
-  options: ScreenToHaveScreenshotOptions | undefined,
+  nameOrOptions: string | readonly string[] | ScreenAssertionsToHaveScreenshotOptions | undefined,
+  options: ScreenAssertionsToHaveScreenshotOptions | undefined,
 ): Promise<void> {
+  const name = isSnapshotName(nameOrOptions) ? nameOrOptions : undefined;
+  const opts = isSnapshotName(nameOrOptions) ? options : nameOrOptions;
   try {
-    await matchScreenshot({ target, nameOrOptions, options, negated, timeout });
+    await matchScreenshot(target, { name, options: opts, negated, timeout });
   } catch (e) {
     throw new ExpectError(e instanceof Error ? e.message : String(e));
   }
@@ -576,7 +582,9 @@ class LocatorAssertions {
    * Compare a screenshot of the element with the stored snapshot, like Playwright's toHaveScreenshot().
    * With no name, the name comes from the test's title.
    */
-  async toHaveScreenshot(nameOrOptions?: ToHaveScreenshotNameOrOptions<ToHaveScreenshotOptions>, opts?: ToHaveScreenshotOptions): Promise<void> {
+  toHaveScreenshot(name: string | readonly string[], options?: LocatorAssertionsToHaveScreenshotOptions): Promise<void>;
+  toHaveScreenshot(options?: LocatorAssertionsToHaveScreenshotOptions): Promise<void>;
+  async toHaveScreenshot(nameOrOptions?: string | readonly string[] | LocatorAssertionsToHaveScreenshotOptions, opts?: LocatorAssertionsToHaveScreenshotOptions): Promise<void> {
     return this._wrapAssertion('toHaveScreenshot', () => {
       if (!(this.locator instanceof Locator)) {
         throw new ExpectError('toHaveScreenshot() needs a locator from screen.getBy...()');
@@ -958,9 +966,11 @@ class ScreenAssertions {
    * Compare a screenshot of the screen with the stored snapshot, like Playwright's toHaveScreenshot().
    * With no name, the name comes from the test's title.
    */
-  async toHaveScreenshot(nameOrOptions?: ToHaveScreenshotNameOrOptions<ScreenToHaveScreenshotOptions>, opts?: ScreenToHaveScreenshotOptions): Promise<void> {
+  toHaveScreenshot(name: string | readonly string[], options?: ScreenAssertionsToHaveScreenshotOptions): Promise<void>;
+  toHaveScreenshot(options?: ScreenAssertionsToHaveScreenshotOptions): Promise<void>;
+  async toHaveScreenshot(nameOrOptions?: string | readonly string[] | ScreenAssertionsToHaveScreenshotOptions, opts?: ScreenAssertionsToHaveScreenshotOptions): Promise<void> {
     return wrapAssertion(this.screen._stepFn, this.negated, 'toHaveScreenshot', () => {
-      const timeout = this.screen.expectTimeout ?? DEFAULT_TIMEOUT;
+      const timeout = this.screen._expectTimeout ?? DEFAULT_TIMEOUT;
       return assertScreenshot(this.screen, this.negated, timeout, nameOrOptions, opts);
     }, this);
   }

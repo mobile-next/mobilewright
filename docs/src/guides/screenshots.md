@@ -106,9 +106,9 @@ await expect(screen).toHaveScreenshot(['checkout', 'order.png']); // checkout/or
 | `maxDiffPixelRatio` | The share of pixels that may differ, between `0` and `1`. Default: `0`. |
 | `threshold` | How different two colors may be and still count as the same pixel, between `0` (strict) and `1` (lax). Default: `0.2`. |
 | `timeout` | How long the screen may take to settle, in milliseconds. Default: the `expect` timeout. |
-| `mask` | Locators and rectangles to cover before comparing. |
+| `mask` | Locators and rectangles to cover before comparing. Rectangles are a Mobilewright addition: Playwright's `mask` takes locators only. |
 | `maskColor` | Color of the mask, as `#rgb` or `#rrggbb`. Default: `#FF00FF`. |
-| `scale` | `'css'` takes one pixel per screen point, so an iPhone with a 3x screen gives a third of its pixels. `'device'` keeps every pixel. Default: `'css'`. |
+| `scale` | Pixel density, with Playwright's names. `'css'` takes one pixel per screen point, so an iPhone with a 3x screen gives a third of its pixels. `'device'` keeps every pixel. Default: `'css'`. |
 | `clip` | Only this rectangle of the screen, in screen coordinates. Only on `expect(screen)`. |
 
 Defaults for every call go under `expect.toHaveScreenshot` in the config, as in Playwright:
@@ -172,7 +172,7 @@ When the app changed on purpose, store the new screenshots:
 npx mobilewright test --update-snapshots
 ```
 
-This rewrites the snapshots that no longer match. `--update-snapshots=all` rewrites every snapshot, `missing` only writes the ones that do not exist, and `none` never writes: use `none` in CI, so a missing snapshot is a failure and not a new file. The same values work as `updateSnapshots` in `mobilewright.config.ts`.
+This rewrites the snapshots that no longer match. `--update-snapshots=all` rewrites every snapshot, `missing` only writes the ones that do not exist, `default` is the same as `missing`, and `none` never writes: use `none` in CI, so a missing snapshot is a failure and not a new file. The same values work as `updateSnapshots` in `mobilewright.config.ts`.
 
 ### Not supported
 

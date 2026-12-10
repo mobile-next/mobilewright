@@ -2,11 +2,9 @@ import { createRequire } from 'node:module';
 import {
   Locator,
   LocatorError,
-  captureSnapshotFrame,
   sleep,
-  type Screen,
+  type ScreenshotAssertion,
   type ScreenshotMask,
-  type SnapshotFrame,
 } from '@mobilewright/core';
 import type { Bounds } from '@mobilewright/protocol';
 
@@ -14,6 +12,7 @@ type PngImage = { width: number; height: number; data: Buffer };
 type PngCodec = { sync: { read(png: Buffer): PngImage; write(image: PngImage): Buffer } };
 type ComparisonOptions = { maxDiffPixels?: number; maxDiffPixelRatio?: number; threshold?: number };
 type ComparatorResult = { errorMessage: string; diff?: Buffer } | null;
+type SnapshotFrame = Awaited<ReturnType<ScreenshotAssertion['capture']>>;
 type ImageComparator = (actual: Buffer, expected: Buffer, options: ComparisonOptions) => ComparatorResult;
 
 /** What Playwright's toHaveScreenshot() matcher hands to page._expectScreenshot(). */
@@ -72,15 +71,14 @@ export class DevicePage {
   // Playwright hides its screencast overlays while it captures; a device screen has none.
   readonly screencast = { hideOverlays: async (): Promise<void> => {}, showOverlays: async (): Promise<void> => {} };
 
-  constructor(private readonly target: Screen | Locator) {}
+  constructor(private readonly capture: ScreenshotAssertion['capture']) {}
 
   async _expectScreenshot(options: ExpectScreenshotOptions): Promise<ExpectScreenshotResult> {
     refuseBrowserOnlyOptions(options);
-    const target = options.locator?.locator ?? this.target;
     const maskColor = maskColorBytes(options.maskColor ?? DEFAULT_MASK_COLOR);
     return expectStableScreenshot(async (log) => {
       try {
-        const frame = await captureSnapshotFrame(target, { clip: options.clip, scale: options.scale, mask: options.mask ?? [] });
+        const frame = await this.capture({ clip: options.clip, scale: options.scale, mask: options.mask ?? [] });
         return frame.masks.length === 0 ? frame.png : paintMasks(frame, maskColor);
       } catch (e) {
         // the element is not on the screen yet: try again, as Playwright does
@@ -97,7 +95,7 @@ export class DevicePage {
 export class DeviceLocator {
   readonly _apiName = 'Locator';
 
-  constructor(readonly locator: Locator, private readonly devicePage: DevicePage) {}
+  constructor(private readonly devicePage: DevicePage) {}
 
   page(): DevicePage {
     return this.devicePage;
@@ -110,9 +108,9 @@ export class DeviceLocator {
   }
 }
 
-export function playwrightReceiverFor(target: Screen | Locator): DevicePage | DeviceLocator {
-  const page = new DevicePage(target);
-  return target instanceof Locator ? new DeviceLocator(target, page) : page;
+export function playwrightReceiverFor({ target, capture }: ScreenshotAssertion): DevicePage | DeviceLocator {
+  const page = new DevicePage(capture);
+  return target instanceof Locator ? new DeviceLocator(page) : page;
 }
 
 function refuseBrowserOnlyOptions(options: ExpectScreenshotOptions): void {

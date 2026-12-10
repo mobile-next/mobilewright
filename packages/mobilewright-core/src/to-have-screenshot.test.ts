@@ -76,7 +76,7 @@ test.describe('toHaveScreenshot', () => {
 
     expect(assertions).toHaveLength(1);
     expect(assertions[0].target).toBe(device.screen);
-    expect(assertions[0].nameOrOptions).toEqual(['checkout', 'order.png']);
+    expect(assertions[0].name).toEqual(['checkout', 'order.png']);
     expect(assertions[0].options).toEqual({ maxDiffPixels: 3 });
     expect(assertions[0].negated).toBe(true);
     expect(assertions[0].timeout).toBe(5000);
@@ -89,7 +89,8 @@ test.describe('toHaveScreenshot', () => {
     await mwExpect(device.screen).toHaveScreenshot();
     await mwExpect(device.screen).toHaveScreenshot({ maxDiffPixels: 1 });
 
-    expect(assertions.map((assertion) => assertion.nameOrOptions)).toEqual([undefined, { maxDiffPixels: 1 }]);
+    expect(assertions.map((assertion) => assertion.name)).toEqual([undefined, undefined]);
+    expect(assertions.map((assertion) => assertion.options)).toEqual([undefined, { maxDiffPixels: 1 }]);
   });
 
   test('on a locator, the target is the locator', async () => {

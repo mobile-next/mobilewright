@@ -167,7 +167,7 @@ export class Screen {
   }
 
   /** @internal The default timeout of expect(screen) assertions. */
-  get expectTimeout(): number | undefined {
+  get _expectTimeout(): number | undefined {
     return this.locatorDefaults.expectTimeout;
   }
 
