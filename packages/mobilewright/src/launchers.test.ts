@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { terminateAppIfRunning } from './launchers.js';
+import type { LaunchOptions, MobilewrightDriver } from '@mobilewright/protocol';
+import { connectDevice, terminateAppIfRunning } from './launchers.js';
 
 function createDeviceWhoseTerminateFails(message: string) {
   return {
@@ -23,5 +24,33 @@ test.describe('terminateAppIfRunning', () => {
   test('rethrows connection failures', async () => {
     const device = createDeviceWhoseTerminateFails('WebSocket is not connected');
     await expect(terminateAppIfRunning(device, 'com.example')).rejects.toThrow('WebSocket is not connected');
+  });
+});
+
+test.describe('connectDevice', () => {
+  function driverRecordingLaunches(): { driver: MobilewrightDriver; launches: Array<LaunchOptions | undefined> } {
+    const launches: Array<LaunchOptions | undefined> = [];
+    const driver: Partial<MobilewrightDriver> = {
+      connect: async () => ({ deviceId: 'device1', platform: 'ios' }),
+      launchApp: async (_bundleId, opts) => {
+        launches.push(opts);
+      },
+      getForegroundApp: async () => ({ bundleId: 'com.example' }),
+    };
+    return { driver: driver as MobilewrightDriver, launches };
+  }
+
+  test('launchOptions reach a launch that passes no options, like the one before each test', async () => {
+    const { driver, launches } = driverRecordingLaunches();
+    const device = await connectDevice({
+      platform: 'ios',
+      deviceId: 'device1',
+      driver,
+      launchOptions: { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } },
+    });
+
+    await device.launchApp('com.example');
+
+    expect(launches).toEqual([{ args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }]);
   });
 });

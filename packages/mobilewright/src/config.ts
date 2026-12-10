@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { tmpdir } from 'node:os';
-import type { MobilewrightDriver } from '@mobilewright/protocol';
+import type { AppLaunchOptions, MobilewrightDriver } from '@mobilewright/protocol';
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli';
 import { MobileNextDriver, type MobileNextDriverOptions } from '@mobilewright/driver-mobilenext';
 import { setActiveDriver } from './driver-registry.js';
@@ -32,6 +32,11 @@ export interface MobilewrightUseOptions {
   installApps?: string | string[];
   /** System animations on the device: 'on' or 'off'. If omitted, the device is left unchanged. */
   animations?: 'on' | 'off';
+  /**
+   * `args` and `env` the app is launched with: before each test (autoAppLaunch) and by every
+   * `device.launchApp()`. A project's `launchOptions` replaces the top-level one as a whole.
+   */
+  launchOptions?: AppLaunchOptions;
   /** Playwright's screenshot option, applied to the device screen. Default: 'only-on-failure'. */
   screenshot?: 'off' | 'on' | 'only-on-failure' | 'on-first-failure';
   /** Default timeout for locator actions (tap, fill, etc.) in ms. Default: 5000. */

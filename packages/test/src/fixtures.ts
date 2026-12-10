@@ -24,6 +24,7 @@ import {
 } from 'mobilewright';
 import { expect, setSoftFailureHandler, setDefaultStepFn } from '@mobilewright/core';
 import type { App, Device, Screen, StepFn } from '@mobilewright/core';
+import type { AppLaunchOptions } from '@mobilewright/protocol';
 import {
   assertValidZipFile,
   isRemoteAppReference,
@@ -44,7 +45,10 @@ const debug = createDebug('mw:test:fixtures');
 // Playwright 1.64 added a `screen` option (the browser's screen size). Mobilewright's
 // `screen` fixture replaces it, so the base we extend leaves Playwright's out.
 type PlaywrightTestFixturesWithoutScreen = Omit<PlaywrightTestArgs & PlaywrightTestOptions, 'screen'>;
-const base: TestType<PlaywrightTestFixturesWithoutScreen, PlaywrightWorkerArgs & PlaywrightWorkerOptions> = playwrightTest;
+// Playwright's `launchOptions` describes a browser launch. Mobilewright's describes an app
+// launch, so the base leaves Playwright's type out as well.
+type PlaywrightWorkerFixturesWithoutLaunchOptions = Omit<PlaywrightWorkerArgs & PlaywrightWorkerOptions, 'launchOptions'>;
+const base: TestType<PlaywrightTestFixturesWithoutScreen, PlaywrightWorkerFixturesWithoutLaunchOptions> = playwrightTest;
 
 function createStepFn(): StepFn {
   return (title, fn, location) => (base.step as any)(title, fn, { location });
@@ -87,6 +91,10 @@ type MobilewrightTestFixtures = {
   expectStepReporting: void;
 };
 
+type MobilewrightWorkerFixtures = {
+  launchOptions: AppLaunchOptions;
+};
+
 // Playwright re-applies config and project `use` values only after a fixture declared with
 // { option: true }, so a plain default here would silently win over them. Its types don't allow
 // `option` when overriding a built-in option, hence the cast.
@@ -116,7 +124,7 @@ function getClient(): DevicePoolClient {
   return cachedClient;
 }
 
-export const test = base.extend<MobilewrightTestFixtures>({
+export const test = base.extend<MobilewrightTestFixtures, MobilewrightWorkerFixtures>({
   bundleId: [async ({}, use, testInfo) => {
     const config = await loadConfig(process.cwd(), testInfo.config.configFile);
     await use(config.bundleId);
@@ -133,6 +141,9 @@ export const test = base.extend<MobilewrightTestFixtures>({
   deviceType: [undefined, { option: true }],
   osVersion: [undefined, { option: true }],
   installApps: [undefined, { option: true }],
+  // Playwright's own option, and worker-scoped like it: here it carries the app's args and env.
+  // Playwright reads it only to launch a browser, which mobilewright tests don't do.
+  launchOptions: [{}, { scope: 'worker', option: true, box: true }],
   // Playwright's own option, defaulted to 'only-on-failure' so failures keep their screenshot
   screenshot: SCREENSHOT_DEFAULT,
 
@@ -157,7 +168,7 @@ export const test = base.extend<MobilewrightTestFixtures>({
   // Setup runs outside the test timeout (timeout: 0): each stage carries its own bound instead —
   // allocationTimeout for queue + provisioning, installTimeout, appLaunchTimeout. A cloud queue
   // can hold a worker for many minutes, and that wait must not eat the test body's budget.
-  device: [async ({ platform, deviceId, deviceName, deviceType, osVersion, bundleId, autoAppLaunch, installApps }, use, testInfo) => {
+  device: [async ({ platform, deviceId, deviceName, deviceType, osVersion, bundleId, autoAppLaunch, installApps, launchOptions }, use, testInfo) => {
     const config = await loadConfig(process.cwd(), testInfo.config.configFile);
     const merged = mergeDeviceConfig(config, { platform, deviceId, deviceName, deviceType, osVersion, installApps }, testInfo.project.name);
     const supportedPlatform = assertSupportedPlatform(merged.platform);
@@ -185,7 +196,7 @@ export const test = base.extend<MobilewrightTestFixtures>({
     testInfo.annotations.push(...annotationsForDevice(handle));
 
     debug('connecting to device %s', handle.deviceId);
-    const device = await connectDevice(connectOptionsFor(handle, merged));
+    const device = await connectDevice({ ...connectOptionsFor(handle, merged), launchOptions });
     debug('connected to device %s', handle.deviceId);
 
     try {
