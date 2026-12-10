@@ -36,9 +36,21 @@ export interface FilterOptions {
 export interface ScrollIntoViewOptions {
   /** Maximum number of swipe attempts before giving up (default: 10) */
   maxSwipes?: number;
-  /** Swipe gesture direction — 'up' swipes up (scrolls content down), 'down' swipes down (scrolls content up). Default: 'up' */
+  /** Swipe gesture direction while the element is not in the hierarchy — 'up' swipes up (scrolls content down), 'down' swipes down (scrolls content up). Default: 'up' */
   direction?: 'up' | 'down';
 }
+
+type VerticalDirection = NonNullable<ScrollIntoViewOptions['direction']>;
+
+// A swipe without a duration is a fling on iOS: it carries the page 1.2 to 1.5 screens, far enough to pass
+// an element between two reads. Over a second, half a screen of swipe moves it under one screen.
+const SCROLL_SEARCH_DURATION = 1_000;
+// Farther from the middle of the screen than this many screens, a fling cannot carry the element past it.
+const SCROLL_FLING_BEYOND = 2;
+// A finger that holds still before lifting leaves little speed to coast on: the page stops about where the
+// finger does (0.96 to 1.24 times its travel on iOS), and is still by the next read.
+const SCROLL_DRAG_DURATION = 1_000;
+const SCROLL_DRAG_HOLD = 300;
 
 const DEFAULT_TIMEOUT = 5_000;
 const DEFAULT_POLL_INTERVAL = 100;
@@ -288,20 +300,45 @@ export class Locator {
   async scrollIntoViewIfNeeded(opts?: ScrollIntoViewOptions): Promise<void> {
     return this._step('locator.scrollIntoViewIfNeeded()', async () => {
       const maxSwipes = opts?.maxSwipes ?? 10;
-      const direction: SwipeDirection = opts?.direction ?? 'up';
+      let direction: VerticalDirection = opts?.direction ?? 'up';
       const screenSize = await this.driver.getScreenSize();
       const POST_SWIPE_SETTLE = 200;
+      const quarterScreen = screenSize.height / 4;
+      let sawElementBeforeSwipe = false;
+      let centered = false;
 
-      for (let i = 0; i < maxSwipes; i++) {
+      for (let swipes = 0; ; swipes++) {
         const roots = await this.driver.getViewHierarchy();
         const node = queryAll(roots, this.strategy)[0] ?? null;
 
         if (node && isWithinViewport(node.bounds, screenSize)) {
-          return;
+          // A swipe that brings the element in can leave it at the edge, under a header or tab bar: center it once
+          if (swipes === 0 || swipes === maxSwipes || centered || isNearMiddle(node.bounds, screenSize)) {
+            return;
+          }
+          const fromMiddle = centerOf(node.bounds).y - screenSize.height / 2;
+          direction = fromMiddle > 0 ? 'up' : 'down';
+          centered = true;
+          await this._dragPage(direction, Math.abs(fromMiddle), screenSize);
+        } else if (swipes === maxSwipes) {
+          break;
+        } else if (node) {
+          direction = swipeDirectionToReveal(node.bounds, screenSize);
+          const fromMiddle = Math.abs(centerOf(node.bounds).y - screenSize.height / 2);
+          if (fromMiddle > SCROLL_FLING_BEYOND * screenSize.height) {
+            await this.driver.swipe(direction);
+          } else {
+            const distance = Math.min(Math.max(fromMiddle, quarterScreen), 2 * quarterScreen);
+            await this._dragPage(direction, distance, screenSize);
+          }
+        } else if (sawElementBeforeSwipe) {
+          // The drag carried the element past the edge it was heading for (iOS lists nothing above the screen)
+          direction = direction === 'up' ? 'down' : 'up';
+          await this._dragPage(direction, quarterScreen, screenSize);
+        } else {
+          await this.driver.swipe(direction, { duration: SCROLL_SEARCH_DURATION });
         }
-
-        const swipeDirection = node ? swipeDirectionToReveal(node.bounds, screenSize) : direction;
-        await this.driver.swipe(swipeDirection);
+        sawElementBeforeSwipe = node !== null;
         await sleep(POST_SWIPE_SETTLE);
       }
 
@@ -309,6 +346,21 @@ export class Locator {
         `Element not scrolled into view after ${maxSwipes} swipes`,
         this.strategy,
       );
+    });
+  }
+
+  /** Drag the page `distance` points about the middle of the screen, holding still before lifting the finger. */
+  private async _dragPage(direction: VerticalDirection, distance: number, screen: ScreenSize): Promise<void> {
+    const x = screen.width / 2;
+    const fingerTravel = direction === 'up' ? -distance : distance;
+    const startY = (screen.height - fingerTravel) / 2;
+    const endY = startY + fingerTravel;
+    await this.driver.gesture({
+      pointers: [[
+        { x, y: startY, time: 0 },
+        { x, y: endY, time: SCROLL_DRAG_DURATION },
+        { x, y: endY, time: SCROLL_DRAG_DURATION + SCROLL_DRAG_HOLD },
+      ]],
     });
   }
 
@@ -586,7 +638,13 @@ function isWithinViewport(bounds: Bounds, screen: ScreenSize): boolean {
     && bounds.x + bounds.width <= screen.width;
 }
 
-function swipeDirectionToReveal(bounds: Bounds, screen: ScreenSize): SwipeDirection {
+// In the middle half of the screen, clear of the headers and tab bars at its edges
+function isNearMiddle(bounds: Bounds, screen: ScreenSize): boolean {
+  const { y } = centerOf(bounds);
+  return y >= screen.height / 4 && y <= (screen.height * 3) / 4;
+}
+
+function swipeDirectionToReveal(bounds: Bounds, screen: ScreenSize): VerticalDirection {
   const bottomY = bounds.y + bounds.height;
   // Element extends below the viewport → swipe up (scroll down) to reveal it
   if (bottomY > screen.height) {
