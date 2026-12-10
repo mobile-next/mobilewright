@@ -42,7 +42,15 @@ Mobilewright reads the screen many times a second while an action or `expect()` 
 |---|---|
 | `dialog.accept(promptText?)` | Presses the positive button: OK, Allow, While using the app. For a prompt, types `promptText` into its text field first. |
 | `dialog.dismiss()` | Presses the negative button: Cancel, Don't Allow. On a single-button alert, presses that button. |
-| `dialog.tap(name)` | Presses the button with this caption, ignoring case. |
+| `dialog.tap(name)` | Presses the button with this caption, ignoring case. `name` can also be a regular expression: it presses the first button, in on-screen order, whose caption matches. |
+
+A string has to be the whole caption. A regular expression can match part of it, and is case-sensitive unless it has the `i` flag:
+
+```typescript
+screen.on('dialog', async (dialog) => {
+  await dialog.tap(/^allow/i);  // Allow While Using App, or ALLOW
+});
+```
 
 ## Reading
 
