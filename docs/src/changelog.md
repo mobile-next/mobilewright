@@ -7,6 +7,14 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.1.0] (2026-12-10)
+* Feat: `dialog.tap()` accepts a regular expression for the button caption ([#500](https://github.com/mobile-next/mobilewright/pull/500))
+* Fix: web `textContent()`, `innerText()`, `innerHTML()` and `inputValue()` wait for the element to be attached, not visible, like Playwright ([#371](https://github.com/mobile-next/mobilewright/pull/371))
+* Chore: upgrade mobilecli to 1.0.27 ([#509](https://github.com/mobile-next/mobilewright/pull/509))
+* Fix: agent port availability is checked on 127.0.0.1, where agents listen ([mobilecli#630](https://github.com/mobile-next/mobilecli/pull/630))
+* Fix(iOS): crash reports are listed for simulators ([mobilecli#631](https://github.com/mobile-next/mobilecli/pull/631))
+* Fix(Android): Chrome is found without waiting on frozen apps ([mobilecli#638](https://github.com/mobile-next/mobilecli/pull/638))
+
 ## [1.0.1] (2026-12-06)
 * Fix: polyfill `fill()` with `clearText()` and `typeText()` for older drivers that lack it ([#478](https://github.com/mobile-next/mobilewright/pull/478))
 * Chore: upgrade mobilecli to 1.0.26 ([#491](https://github.com/mobile-next/mobilewright/pull/491))
