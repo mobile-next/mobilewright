@@ -7,7 +7,8 @@ import type {
   DeviceInfo,
   ScreenshotOptions,
 } from '@mobilewright/protocol';
-import { Locator, LocatorError } from './locator.js';
+import { Locator, LocatorError, StrictModeViolationError } from './locator.js';
+import { expect as mobileExpect } from './expect.js';
 
 function node(
   overrides: Partial<ViewNode> & { type: string },
@@ -757,6 +758,160 @@ test.describe('Locator', () => {
       const driver = createMockDriver([toggleRow(false)]);
       const locator = new Locator(driver, { kind: 'testId', value: 'toggle' });
       await expect(locator.check({ timeout: 300 })).rejects.toThrow('Clicking the checkbox did not change its state');
+    });
+  });
+
+  // Playwright strict mode: an action or single-element query on a locator
+  // that resolves to more than one element fails immediately with a message
+  // naming the locator, instead of silently acting on the first match.
+  // Native trees repeat a label on a container and its text child (an iOS
+  // Button wraps a StaticText with the same label); matches that form one
+  // ancestor chain are a single element, resolved to the outermost node.
+  test.describe('strict mode', () => {
+    // `hierarchy` has two sibling buttons: Submit and Cancel.
+    const twoButtons = () => new Locator(createMockDriver(hierarchy), { kind: 'role', value: 'button' });
+
+    test('tap() on a locator matching two sibling elements fails without tapping', async () => {
+      const driver = createMockDriver(hierarchy);
+      const locator = new Locator(driver, { kind: 'role', value: 'button' });
+      await expect(locator.tap({ timeout: 2000 })).rejects.toThrow(/strict mode violation: getByRole\('button'\) resolved to 2 elements/);
+      expect(driver._tracker.tapCalls).toEqual([]);
+    });
+
+    test('the violation is raised at once, not after the timeout', async () => {
+      const started = Date.now();
+      await expect(twoButtons().tap({ timeout: 5000 })).rejects.toThrow(LocatorError);
+      expect(Date.now() - started).toBeLessThan(1000);
+    });
+
+    test('the message lists the matched elements', async () => {
+      const error = await twoButtons().tap().then(() => null, (e: Error) => e);
+      expect(error!.message).toContain('Button "Submit"');
+      expect(error!.message).toContain('Button "Cancel"');
+    });
+
+    test('single-element queries and assertions are strict too', async () => {
+      await expect(twoButtons().getText()).rejects.toThrow(/strict mode violation/);
+      await expect(twoButtons().isVisible()).rejects.toThrow(/strict mode violation/);
+      await expect(twoButtons().exists()).rejects.toThrow(/strict mode violation/);
+      await expect(twoButtons().waitFor({ state: 'visible' })).rejects.toThrow(/strict mode violation/);
+    });
+
+    test('text and value assertions preserve an ambiguity error', async () => {
+      await expect(mobileExpect(twoButtons()).toHaveText('Submit', { timeout: 0 }))
+        .rejects.toThrow(/strict mode violation: .* resolved to 2 elements/);
+      await expect(mobileExpect(twoButtons()).toHaveValue('Submit', { timeout: 0 }))
+        .rejects.toThrow(/strict mode violation: .* resolved to 2 elements/);
+    });
+
+    test('an overlapping chain finds the shared button only once', async () => {
+      const button = node({ type: 'Button', identifier: 'save', label: 'Save' });
+      const innerRow = node({ type: 'Cell', children: [button] });
+      const driver = createMockDriver([node({ type: 'Cell', children: [innerRow] })]);
+      const rows = new Locator(driver, { kind: 'type', value: 'Cell' });
+      const locator = rows.getByTestId('save');
+
+      const count = await locator.count();
+      const text = await locator.getText();
+      expect(count).toBe(1);
+      expect(text).toBe('Save');
+    });
+
+    test('two distinct nested matches remain ambiguous', async () => {
+      const button = node({ type: 'Button', label: 'Delete' });
+      const row = node({ type: 'Cell', label: 'Delete', children: [button] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.tap()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('a caption inside another control remains a distinct match', async () => {
+      const caption = node({ type: 'StaticText', label: 'Delete' });
+      const button = node({ type: 'Button', label: 'Delete item', children: [caption] });
+      const row = node({ type: 'Cell', label: 'Delete', children: [button] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.tap()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('a passive Android text subclass can repeat its parent’s caption', async () => {
+      const caption = node({ type: 'androidx.appcompat.widget.AppCompatTextView', text: 'Save' });
+      const button = node({ type: 'android.widget.Button', text: 'Save', children: [caption] });
+      const locator = new Locator(createMockDriver([button]), { kind: 'text', value: 'Save' });
+
+      const text = await locator.getText();
+      expect(text).toBe('Save');
+    });
+
+    test('an independently identified text child remains a distinct match', async () => {
+      const child = node({ type: 'StaticText', label: 'Delete', identifier: 'caption' });
+      const row = node({ type: 'Cell', label: 'Delete', children: [child] });
+      const locator = new Locator(createMockDriver([row]), { kind: 'text', value: 'Delete' });
+
+      await expect(locator.getText()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('check does not verify its result against the first of several new matches', async () => {
+      const checkbox = node({ type: 'CheckBox', label: 'Enable', isChecked: false });
+      const driver = createMockDriver([checkbox]);
+      driver.tap = async () => {
+        checkbox.isChecked = true;
+        driver.getViewHierarchy = async () => [checkbox, node({ ...checkbox })];
+      };
+      const locator = new Locator(driver, { kind: 'label', value: 'Enable' });
+
+      await expect(locator.check()).rejects.toThrow(StrictModeViolationError);
+    });
+
+    test('uncheck does not verify its result against a non-checkable replacement', async () => {
+      const checkbox = node({ type: 'CheckBox', label: 'Enable', isChecked: true });
+      const driver = createMockDriver([checkbox]);
+      driver.tap = async () => {
+        driver.getViewHierarchy = async () => [node({ type: 'StaticText', label: 'Enable' })];
+      };
+      const locator = new Locator(driver, { kind: 'label', value: 'Enable' }, { pollInterval: 1 });
+
+      await expect(locator.uncheck({ timeout: 100 })).rejects.toThrow(/did not change its state/);
+    });
+
+    test('count(), all(), first(), last() and nth() are not strict', async () => {
+      expect(await twoButtons().count()).toBe(2);
+      expect((await twoButtons().all()).length).toBe(2);
+      expect(await twoButtons().first().getText()).toBe('Submit');
+      expect(await twoButtons().last().getText()).toBe('Cancel');
+      expect(await twoButtons().nth(1).getText()).toBe('Cancel');
+    });
+
+    test('a container and its own text child with the same label count as one element', async () => {
+      const row = node({
+        type: 'Button', label: 'Basic UI', bounds: { x: 16, y: 261, width: 370, height: 52 },
+        children: [node({ type: 'StaticText', label: 'Basic UI', bounds: { x: 31, y: 276, width: 61, height: 20 } })],
+      });
+      const driver = createMockDriver([node({ type: 'Window', children: [row] })]);
+      const locator = new Locator(driver, { kind: 'text', value: 'Basic UI' });
+      await locator.tap();
+      // outermost node: the button's centre, not the text's
+      expect(driver._tracker.tapCalls).toEqual([[201, 287]]);
+    });
+
+    test('an alternative text locator still resolves a control with a repeated caption', async () => {
+      const caption = node({ type: 'StaticText', label: 'Save' });
+      const driver = createMockDriver([node({ type: 'Button', label: 'Save', children: [caption] })]);
+      const save = new Locator(driver, { kind: 'text', value: 'Save' });
+      const archive = new Locator(driver, { kind: 'text', value: 'Archive' });
+
+      const text = await save.or(archive).getText();
+      expect(text).toBe('Save');
+    });
+
+    test('two rows that both contain the text are still a violation', async () => {
+      const rowWith = (label: string, y: number) => node({
+        type: 'Cell', label, bounds: { x: 0, y, width: 390, height: 44 },
+        children: [node({ type: 'StaticText', label, bounds: { x: 16, y: y + 12, width: 100, height: 20 } })],
+      });
+      const driver = createMockDriver([node({ type: 'Window', children: [rowWith('Delete', 100), rowWith('Delete', 200)] })]);
+      const locator = new Locator(driver, { kind: 'text', value: 'Delete' });
+      await expect(locator.tap()).rejects.toThrow(/resolved to 2 elements/);
     });
   });
 
