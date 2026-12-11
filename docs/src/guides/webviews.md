@@ -105,6 +105,8 @@ const count = await page.getByRole('listitem').count();
 const value = await page.locator('#email').inputValue();
 ```
 
+Use `press(key)` to dispatch keyboard events to a visible, enabled element. It accepts key names and chords such as `'Enter'`, `'Backspace'`, `'a'`, and `'Shift+Enter'`. For supported keys, Mobilewright also simulates the default action in the WebView. Enter activates the default submit button from a form field, or inserts a line break in a textarea. In a contenteditable region, printable keys and Backspace edit text in place and preserve surrounding markup. Shift+Enter inserts a line break in a contenteditable region. For fields that hide their selection from JavaScript, such as number inputs, simulated edits start at the end of the value. Page handlers can cancel the edit with `preventDefault()` on `keydown`, `keypress`, or `beforeinput`. These events are synthetic. Browser shortcuts, IME composition, undo, and rich-text paragraph editing are outside the simulation.
+
 `fill`, `type` and `pressSequentially` put the typed text in the step title, which reports show. Pass `{ mask: true }` to keep a password or other secret out of it.
 
 ### Real touch and typing

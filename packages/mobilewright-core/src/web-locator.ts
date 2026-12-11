@@ -19,6 +19,7 @@ import {
   FRAME_IS_VISIBLE,
 } from './playwright-engine.js';
 import { buildExpectEvaluate, missingElementVerdict, type FrameExpectParams, type ExpectResult, type ExpectedTextValue } from './web-expect-matcher.js';
+import { pressKeyScript } from './web-keyboard.js';
 
 const DEFAULT_TIMEOUT = 5_000;
 const EXPECT_POLL_INTERVAL = 100;
@@ -452,9 +453,10 @@ export class MobileWebViewLocator {
     });
   }
 
-  async press(key: string): Promise<void> {
+  async press(key: string, opts?: { timeout?: number }): Promise<void> {
     return this._step(`locator.press(${JSON.stringify(key)})`, async () => {
-      await this.actOnFirst(`['keydown','keypress','keyup'].forEach(t => el.dispatchEvent(new KeyboardEvent(t, { key: ${JSON.stringify(key)}, bubbles: true })));`, 'locator.press()');
+      await this.pollActionable(['visible', 'enabled'], opts?.timeout ?? DEFAULT_TIMEOUT);
+      await this.actOnFirst(pressKeyScript(key), 'locator.press()');
     });
   }
 
