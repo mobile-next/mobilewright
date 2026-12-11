@@ -80,12 +80,48 @@ export function queryAll(
   }
 
   const results: ViewNode[] = [];
+  // A chain's bounds fallback passes nodes together with their ancestors, so the walk can reach
+  // a node twice; count each one once, together with its nested copies.
+  const counted = new Set<ViewNode>();
   walkTree(roots, (node) => {
-    if (matchesStrategy(node, strategy)) {
-      results.push(node);
+    if (counted.has(node) || !matchesStrategy(node, strategy)) {
+      return;
     }
+    results.push(node);
+    markCounted(node, counted);
   });
   return results;
+}
+
+function markCounted(node: ViewNode, counted: Set<ViewNode>): void {
+  counted.add(node);
+  for (const child of node.children) {
+    if (isNestedCopy(child, node)) {
+      markCounted(child, counted);
+    }
+  }
+}
+
+/**
+ * iOS's snapshot can list one element twice, as seen with React Native views: the element, and
+ * a child with the same type, label and bounds that repeats its identifier or has none. A child
+ * with neither a label nor an identifier is a plain wrapper and stays apart.
+ */
+function isNestedCopy(child: ViewNode, parent: ViewNode): boolean {
+  const sameElement = child.identifier === undefined
+    ? child.label !== undefined
+    : child.identifier === parent.identifier;
+  return (
+    sameElement &&
+    child.type === parent.type &&
+    child.label === parent.label &&
+    child.text === parent.text &&
+    child.value === parent.value &&
+    child.bounds.x === parent.bounds.x &&
+    child.bounds.y === parent.bounds.y &&
+    child.bounds.width === parent.bounds.width &&
+    child.bounds.height === parent.bounds.height
+  );
 }
 
 function walkTree(
