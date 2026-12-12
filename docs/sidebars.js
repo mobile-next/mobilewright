@@ -68,6 +68,7 @@ const sidebars = {
         'cloud-providers/browserstack',
         'cloud-providers/testingbot',
         'cloud-providers/saucelabs',
+        'cloud-providers/testmu',
       ],
     },
     {
