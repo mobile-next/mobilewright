@@ -6,6 +6,7 @@ import type {
   AppInfo,
   ConnectionConfig,
   DeviceInfo,
+  DeviceSettings,
   DeviceState,
   DeviceType,
   Geolocation,
@@ -27,6 +28,9 @@ import type {
   SwipeOptions,
   TestObserver,
   ViewNode,
+  WebViewBridge,
+  WebViewInfo,
+  WebViewSession,
 } from '@mobilewright/protocol';
 import { gestureSequenceToTapActions, parseOsVersion } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
@@ -223,6 +227,64 @@ interface ActiveSession {
 
 const debug = createDebug('mw:driver-mobilenext');
 
+/** A single embedded web view as returned by device.webview.list */
+interface MobileNextWebViewEntry {
+  id: string;
+  url: string;
+  title: string;
+  bounds?: WebViewInfo['nativeBounds'];
+}
+
+/** RPC caller bound to a device, used by the web view session. */
+type WebViewRpcCall = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+
+/** A WebViewSession backed by the device.webview.* RPC methods, which the fleet forwards to the device host. */
+class MobileNextWebViewSession implements WebViewSession {
+  constructor(
+    private readonly call: WebViewRpcCall,
+    private readonly id: string,
+  ) {}
+
+  evaluate<T = unknown>(expr: string): Promise<T> {
+    return this.call<T>('device.webview.evaluate', { id: this.id, expression: expr });
+  }
+
+  async goto(url: string): Promise<void> {
+    await this.call('device.webview.goto', { id: this.id, url });
+  }
+
+  async goBack(): Promise<void> {
+    await this.call('device.webview.goBack', { id: this.id });
+  }
+
+  async goForward(): Promise<void> {
+    await this.call('device.webview.goForward', { id: this.id });
+  }
+
+  async reload(): Promise<void> {
+    await this.call('device.webview.reload', { id: this.id });
+  }
+
+  url(): Promise<string> {
+    return this.call<string>('device.webview.url', { id: this.id });
+  }
+
+  title(): Promise<string> {
+    return this.call<string>('device.webview.title', { id: this.id });
+  }
+
+  async waitForLoadState(state?: 'load' | 'domcontentloaded'): Promise<void> {
+    await this.call('device.webview.waitForLoadState', {
+      id: this.id,
+      ...(state !== undefined && { state }),
+    });
+  }
+
+  async close(): Promise<void> {
+    // there is no webview-close RPC; web views are owned by the host app.
+  }
+}
+
 export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
   private session: ActiveSession | null = null;
   private readonly options: MobileNextDriverOptions;
@@ -286,6 +348,10 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
     await session.rpc.disconnect();
     this.session = null;
     debug('disconnected');
+  }
+
+  async applyDeviceSettings(settings: DeviceSettings): Promise<void> {
+    await this.call('device.settings.apply', { ...settings });
   }
 
   // ─── UI hierarchy ───────────────────────────────────────────
@@ -485,6 +551,12 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
   }
 
   async uninstallApp(bundleId: string): Promise<void> {
+    // Removing an app that is not installed is not an error, same as driver-mobilecli.
+    const installed = (await this.listApps()).some((app) => app.bundleId === bundleId);
+    if (!installed) {
+      debug('%s is not installed, nothing to uninstall', bundleId);
+      return;
+    }
     await this.call('device.apps.uninstall', { bundleId });
   }
 
@@ -516,6 +588,26 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
 
   async openUrl(url: string): Promise<void> {
     await this.call('device.url', { url });
+  }
+
+  // ─── WebView ─────────────────────────────────────────────────
+
+  get webViewBridge(): WebViewBridge {
+    const call: WebViewRpcCall = (method, params) => this.call(method, params);
+    return {
+      listWebViews: async (): Promise<WebViewInfo[]> => {
+        const entries = await this.call<MobileNextWebViewEntry[]>('device.webview.list');
+        return entries.map((e) => ({
+          id: e.id,
+          url: e.url,
+          title: e.title,
+          ...(e.bounds && { nativeBounds: e.bounds }),
+        }));
+      },
+      attachWebView: async (id: string): Promise<WebViewSession> => {
+        return new MobileNextWebViewSession(call, id);
+      },
+    };
   }
 
   // ─── Allocation ─────────────────────────────────────────────

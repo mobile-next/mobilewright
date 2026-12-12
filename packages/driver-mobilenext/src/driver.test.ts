@@ -173,3 +173,101 @@ test.describe('view hierarchy element state', () => {
     ]);
   });
 });
+
+type RecordedRpc = { method: string; params: Record<string, unknown> };
+type CannedResults = Record<string, unknown>;
+
+function driverAnsweringRpcWith(results: CannedResults): { driver: MobileNextDriver; calls: RecordedRpc[] } {
+  const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
+  const calls: RecordedRpc[] = [];
+  (driver as any).session = {
+    deviceId: 'cloud-device',
+    platform: 'ios',
+    rpc: {
+      call: async (method: string, params: Record<string, unknown>) => { calls.push({ method, params }); return results[method]; },
+      disconnect: async () => {},
+    },
+  };
+  return { driver, calls };
+}
+
+// Cloud hosts run the same mobilecli agent, so web views are driven with the same device.webview.* RPCs.
+test.describe('MobileNextDriver.webViewBridge', () => {
+  test('listWebViews maps device.webview.list entries to WebViewInfo', async () => {
+    const bounds = { x: 0, y: 100, width: 390, height: 600 };
+    const { driver } = driverAnsweringRpcWith({
+      'device.webview.list': [
+        { id: 'wv-1', url: 'https://example.com', title: 'Example', bundleId: 'com.example', bounds },
+        { id: 'wv-2', url: 'about:blank', title: '' },
+      ],
+    });
+
+    expect(await driver.webViewBridge.listWebViews()).toEqual([
+      { id: 'wv-1', url: 'https://example.com', title: 'Example', nativeBounds: bounds },
+      { id: 'wv-2', url: 'about:blank', title: '' },
+    ]);
+  });
+
+  test('an attached web view sends each call with the device id and web view id', async () => {
+    const { driver, calls } = driverAnsweringRpcWith({
+      'device.webview.evaluate': 42,
+      'device.webview.url': 'https://example.com/page',
+      'device.webview.title': 'Page Title',
+    });
+    const webView = await driver.webViewBridge.attachWebView('wv-1');
+
+    expect(await webView.evaluate('6 * 7')).toBe(42);
+    expect(await webView.url()).toBe('https://example.com/page');
+    expect(await webView.title()).toBe('Page Title');
+    await webView.goto('https://example.com');
+    await webView.goBack();
+    await webView.goForward();
+    await webView.reload();
+    await webView.waitForLoadState('load');
+
+    const target = { deviceId: 'cloud-device', id: 'wv-1' };
+    expect(calls).toEqual([
+      { method: 'device.webview.evaluate', params: { ...target, expression: '6 * 7' } },
+      { method: 'device.webview.url', params: target },
+      { method: 'device.webview.title', params: target },
+      { method: 'device.webview.goto', params: { ...target, url: 'https://example.com' } },
+      { method: 'device.webview.goBack', params: target },
+      { method: 'device.webview.goForward', params: target },
+      { method: 'device.webview.reload', params: target },
+      { method: 'device.webview.waitForLoadState', params: { ...target, state: 'load' } },
+    ]);
+  });
+});
+
+test('applyDeviceSettings() sends device.settings.apply with the settings and device id', async () => {
+  const { driver, calls } = driverAnsweringRpcWith({});
+
+  await driver.applyDeviceSettings({ animations: 'off' });
+
+  expect(calls).toEqual([
+    { method: 'device.settings.apply', params: { deviceId: 'cloud-device', animations: 'off' } },
+  ]);
+});
+
+test.describe('MobileNextDriver.uninstallApp()', () => {
+  function driverWithInstalledApp(packageName: string): { driver: MobileNextDriver; calls: RecordedRpc[] } {
+    return driverAnsweringRpcWith({ 'device.apps.list': { apps: [{ packageName }] } });
+  }
+
+  test('does nothing when the app is not installed', async () => {
+    const { driver, calls } = driverWithInstalledApp('com.other.app');
+
+    await driver.uninstallApp('com.example.app');
+
+    expect(calls.map((call) => call.method)).toEqual(['device.apps.list']);
+  });
+
+  test('uninstalls an installed app', async () => {
+    const { driver, calls } = driverWithInstalledApp('com.example.app');
+
+    await driver.uninstallApp('com.example.app');
+
+    expect(calls.map((call) => call.method)).toEqual(['device.apps.list', 'device.apps.uninstall']);
+    expect(calls[1].params.bundleId).toBe('com.example.app');
+  });
+});
