@@ -137,6 +137,15 @@ test.describe('keyboard RPC calls', () => {
   });
 });
 
+test('getViewHierarchy returns an empty hierarchy when the UI dump has no elements', async () => {
+  const driver = new MobileNextDriver({ apiKey: 'test-key' } as any);
+  (driver as any).session = { deviceId: 'device-1', rpc: { call: async () => ({}) } };
+
+  const nodes = await driver.getViewHierarchy();
+
+  expect(nodes).toEqual([]);
+});
+
 test.describe('view hierarchy element state', () => {
   function driverReturningUIDump(elements: unknown[]): MobileNextDriver {
     const driver = new MobileNextDriver({ apiKey: 'test-key' } as any);
