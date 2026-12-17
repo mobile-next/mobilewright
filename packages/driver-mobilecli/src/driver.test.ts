@@ -355,6 +355,23 @@ test.describe('MobilecliDriver.fill()', () => {
   });
 });
 
+test.describe('MobilecliDriver.getViewHierarchy()', () => {
+  // mobilecli 1.0.28 sends {} for a screen without elements, such as an app that is starting
+  test('returns no nodes when the dump has no elements field', async () => {
+    const driver = createDriverWithSession({ platform: 'ios' });
+    recordRpc(driver, { 'device.dump.ui': {} });
+
+    expect(await driver.getViewHierarchy()).toEqual([]);
+  });
+
+  test('returns no nodes for an empty element list', async () => {
+    const driver = createDriverWithSession({ platform: 'ios' });
+    recordRpc(driver, { 'device.dump.ui': { elements: [] } });
+
+    expect(await driver.getViewHierarchy()).toEqual([]);
+  });
+});
+
 test.describe('MobilecliDriver.applyDeviceSettings()', () => {
   test('sends device.settings.apply with the settings and deviceId', async () => {
     const driver = createDriverWithSession({ platform: 'android' });
