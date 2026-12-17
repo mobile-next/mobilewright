@@ -2,6 +2,7 @@ import { test, expect as playwrightExpect } from '@playwright/test';
 import type { WebViewSession } from '@mobilewright/protocol';
 import type { StepFn } from './locator.js';
 import { WebLocator } from './web-locator.js';
+import { pressKeyScript } from './web-keyboard.js';
 import { Page } from './page.js';
 import {
   getByRoleSelector,
@@ -14,6 +15,32 @@ import {
   TEST_ID_ATTR,
 } from './playwright-engine.js';
 import { fakeWebViewSession } from './fake-webview-session.js';
+
+// The parts of an HTML element that press()'s in-page script reads and writes.
+type FakeFormRoot = { querySelectorAll: (selector: string) => FakeElement[] };
+
+type FakeForm = {
+  requestSubmit: () => void;
+  getRootNode: () => FakeFormRoot;
+};
+
+type FakeElement = {
+  tagName: string;
+  type?: string;
+  form?: FakeForm;
+  ownerDocument?: FakeFormRoot;
+  disabled?: boolean;
+  matches?: (selector: string) => boolean;
+  click?: () => void;
+  value: string;
+  readOnly?: boolean;
+  isContentEditable?: boolean;
+  selectionStart?: number | null;
+  selectionEnd?: number | null;
+  setSelectionRange?: (start: number, end: number) => void;
+  dispatchEvent: (event: unknown) => boolean;
+  getAttribute: (name: string) => string | null;
+};
 
 // A step function that records the title of every step it wraps, then runs the body.
 function recordingStepFn(): { stepFn: StepFn; titles: string[] } {
@@ -382,6 +409,205 @@ test.describe('WebLocator.click()', () => {
     const js = evaluateCalls.find(c => c.includes('.click()')) ?? '';
     playwrightExpect(js).toContain('throw new Error');
     playwrightExpect(js).toContain('element not found');
+  });
+});
+
+// A page can only dispatch untrusted KeyboardEvents, and the browser never
+// runs a key's default action for those. Playwright's press() still submits a
+// form on Enter and inserts printable characters, so the in-page script has to
+// perform those defaults itself (unless a handler called preventDefault()).
+test.describe('WebLocator.press()', () => {
+  async function pressExpression(key: string): Promise<string> {
+    const { session, evaluateCalls } = sessionAlwaysReturning(true);
+    const loc = new WebLocator(session, '#q');
+    await loc.press(key);
+    return evaluateCalls.find(c => c.includes('KeyboardEvent')) ?? '';
+  }
+
+  test('modifier syntax like Shift+Enter is split into modifier flags and the key', async () => {
+    const js = await pressExpression('Shift+Enter');
+    playwrightExpect(js).toContain('"shiftKey": true');
+    playwrightExpect(js).toContain('"key": "Enter"');
+  });
+
+  test('the generated in-page script is valid JavaScript', async () => {
+    for (const key of ['Enter', 'Shift+Enter', 'Backspace', 'a', ' ', 'ArrowLeft']) {
+      const js = await pressExpression(key);
+      playwrightExpect(() => new Function(js), `press(${JSON.stringify(key)}) script must parse`).not.toThrow();
+    }
+  });
+
+  test('waits for the element to be actionable before dispatching, like click()', async () => {
+    const { session, evaluateCalls } = sessionAlwaysReturning(true);
+    const loc = new WebLocator(session, '#q');
+    await loc.press('Enter');
+    playwrightExpect(evaluateCalls[0]).toContain('checkElementStates');
+  });
+
+  function element(fields: Partial<FakeElement> & { tagName: string }): FakeElement {
+    const el: FakeElement = {
+      value: '',
+      dispatchEvent: () => true,
+      getAttribute: () => null,
+      ...fields,
+    };
+    el.setSelectionRange = (start, end) => { el.selectionStart = start; el.selectionEnd = end; };
+    return el;
+  }
+
+  function textInput(value: string, caret = value.length): FakeElement {
+    return element({ tagName: 'INPUT', type: 'text', value, selectionStart: caret, selectionEnd: caret });
+  }
+
+  // Run press()'s in-page script against a fake element, with stand-ins for the DOM event classes.
+  function pressOn(el: FakeElement, key: string): FakeElement {
+    class FakeEvent { constructor(public type: string, init?: object) { Object.assign(this, init); } }
+    new Function('el', 'KeyboardEvent', 'Event', 'InputEvent', pressKeyScript(key))(el, FakeEvent, FakeEvent, FakeEvent);
+    return el;
+  }
+
+  test('a trailing + is the key itself, alone or after modifiers', () => {
+    playwrightExpect(pressOn(textInput('1'), '+').value).toBe('1+');
+    playwrightExpect(pressOn(textInput('1'), 'Shift++').value).toBe('1+');
+    playwrightExpect(pressKeyScript('Shift++')).toContain('"shiftKey": true');
+  });
+
+  test('printable keys do not change the value of a checkbox or a read-only field', () => {
+    const checkbox = element({ tagName: 'INPUT', type: 'checkbox', value: 'on' });
+    playwrightExpect(pressOn(checkbox, 'a').value).toBe('on');
+    const readOnly = element({ tagName: 'INPUT', type: 'text', value: 'fixed', readOnly: true });
+    playwrightExpect(pressOn(readOnly, 'a').value).toBe('fixed');
+    playwrightExpect(pressOn(readOnly, 'Backspace').value).toBe('fixed');
+  });
+
+  test('a printable key replaces the selected text and moves the caret', () => {
+    const input = textInput('abcd', 1);
+    input.selectionEnd = 3;
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('axd');
+    playwrightExpect(input.selectionStart).toBe(2);
+  });
+
+  test('canceling beforeinput preserves the value and skips the input event', () => {
+    const events: string[] = [];
+    const input = textInput('abcd');
+    input.dispatchEvent = (event) => {
+      const type = (event as Event).type;
+      events.push(type);
+      return type !== 'beforeinput';
+    };
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('abcd');
+    playwrightExpect(events).toEqual(['keydown', 'keypress', 'beforeinput', 'keyup']);
+  });
+
+  test('a handler that makes the input read-only prevents the edit', () => {
+    const input = textInput('abcd');
+    input.dispatchEvent = (event) => {
+      if ((event as Event).type === 'beforeinput') {
+        input.readOnly = true;
+      }
+      return true;
+    };
+
+    pressOn(input, 'x');
+
+    playwrightExpect(input.value).toBe('abcd');
+  });
+
+  function formWithSubmitButton(disabled: boolean) {
+    const submissions: string[] = [];
+    const form: FakeForm = {
+      requestSubmit: () => { submissions.push('form'); },
+      getRootNode: () => input.ownerDocument!,
+    };
+    const button = element({
+      tagName: 'BUTTON',
+      type: 'submit',
+      form,
+      disabled,
+      matches: () => disabled,
+      click: () => { submissions.push('button'); },
+    });
+    const input = textInput('');
+    input.form = form;
+    input.ownerDocument = { querySelectorAll: () => [input, button] };
+    return { input, submissions };
+  }
+
+  test('Enter activates the form’s default submit button', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual(['button']);
+  });
+
+  test('Enter respects a disabled default submit button', () => {
+    const { input, submissions } = formWithSubmitButton(true);
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual([]);
+  });
+
+  test('a keypress handler can cancel Enter submission', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+    input.dispatchEvent = (event) => (event as Event).type !== 'keypress';
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual([]);
+  });
+
+  test('Enter finds a default submit button inside a shadow root', () => {
+    const { input, submissions } = formWithSubmitButton(false);
+    const shadowRoot = input.ownerDocument;
+    input.form!.getRootNode = () => shadowRoot!;
+    input.ownerDocument = { querySelectorAll: () => [] };
+
+    pressOn(input, 'Enter');
+
+    playwrightExpect(submissions).toEqual(['button']);
+  });
+
+  test('canceling Space on keyup leaves a button unclicked', () => {
+    let clicks = 0;
+    const button = element({
+      tagName: 'BUTTON',
+      click: () => { clicks++; },
+      dispatchEvent: (event) => (event as Event).type !== 'keyup',
+    });
+
+    pressOn(button, 'Space');
+
+    playwrightExpect(clicks).toBe(0);
+  });
+
+  test('Backspace deletes the character before the caret and leaves the caret there', () => {
+    const input = pressOn(textInput('abcd', 2), 'Backspace');
+    playwrightExpect(input.value).toBe('acd');
+    playwrightExpect(input.selectionStart).toBe(1);
+  });
+
+  test('Backspace deletes the selected text', () => {
+    const input = element({ tagName: 'INPUT', type: 'text', value: 'abcdef', selectionStart: 1, selectionEnd: 4 });
+    pressOn(input, 'Backspace');
+    playwrightExpect(input.value).toBe('aef');
+    playwrightExpect(input.selectionStart).toBe(1);
+  });
+
+  test('Backspace at the start of the field deletes nothing', () => {
+    playwrightExpect(pressOn(textInput('abc', 0), 'Backspace').value).toBe('abc');
+  });
+
+  test('Backspace in an input without a selection API deletes the last character', () => {
+    const email = element({ tagName: 'INPUT', type: 'email', value: 'a@b.co', selectionStart: null, selectionEnd: null });
+    playwrightExpect(pressOn(email, 'Backspace').value).toBe('a@b.c');
   });
 });
 
