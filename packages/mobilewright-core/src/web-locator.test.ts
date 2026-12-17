@@ -1,4 +1,5 @@
 import { test, expect as playwrightExpect } from '@playwright/test';
+import { runInNewContext } from 'node:vm';
 import type { WebViewSession } from '@mobilewright/protocol';
 import type { StepFn } from './locator.js';
 import { WebLocator } from './web-locator.js';
@@ -386,6 +387,46 @@ test.describe('WebLocator.click()', () => {
 });
 
 test.describe('WebLocator.fill()', () => {
+  for (const fieldState of ['read-only', 'disabled'] as const) {
+    test(`leaves a visible ${fieldState} field unchanged and rejects fill`, async () => {
+      const field = {
+        value: 'original',
+        readOnly: fieldState === 'read-only',
+        disabled: fieldState === 'disabled',
+        focus() {},
+        dispatchEvent() {},
+      };
+      function fieldMatches(state: string): boolean {
+        if (state === 'enabled') {
+          return !field.disabled;
+        }
+        if (state === 'editable') {
+          return !field.disabled && !field.readOnly;
+        }
+        return state === 'visible';
+      }
+
+      const { session } = fakeWebViewSession();
+      const engine = {
+        parseSelector: (selector: string) => selector,
+        querySelector: () => field,
+        elementState: (_element: unknown, state: string) => ({ matches: fieldMatches(state) }),
+        checkElementStates: (_element: unknown, states: string[]) => {
+          const missingState = states.find((state) => !fieldMatches(state));
+          return missingState ? { missingState } : undefined;
+        },
+      };
+      const context = { window: { __mwInjected: engine }, document: {}, Event };
+      session.evaluate = async <T>(expression: string): Promise<T> => runInNewContext(expression, context) as T;
+      const locator = new WebLocator(session, '#email');
+
+      const outcome = await locator.fill('replacement', { timeout: 100 }).catch((error: unknown) => error);
+
+      playwrightExpect(field.value).toBe('original');
+      playwrightExpect(outcome).toBeInstanceOf(Error);
+    });
+  }
+
   test('evaluates a fill expression with the given text', async () => {
     const { session, evaluateCalls } = sessionAlwaysReturning(true);
     const loc = new WebLocator(session, 'input');
