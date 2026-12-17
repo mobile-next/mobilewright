@@ -158,7 +158,7 @@ Never use coordinates. Never use Mobile MCP `ref` values; they last only for the
 
 If an element the test needs has no identifier and no stable text, don't write a brittle locator. Tell the user which element needs an accessibility identifier.
 
-How to structure the tests is your call. Use the user's words ("smoke", "acceptance", "regression") and the project's conventions. There is no required tagging scheme or directory layout.
+How to structure the tests is your call. Use the user's words ("smoke", "acceptance", "regression") and the project's conventions. There is no required directory layout. A test for a known bug has its own rules, below.
 
 Assert on what the user sees, not on implementation details:
 
@@ -174,6 +174,56 @@ test('signs in with email', async ({ screen }) => {
 ```
 
 Locator actions: `tap()`, `doubleTap()`, `longPress()`, `fill(text)`, `fill(secret, { mask: true })`, `clear()`, `check()`, `uncheck()`, `swipe({ direction })`, `scrollIntoViewIfNeeded()`. Assertions: `toBeVisible()`, `toBeHidden()`, `toBeEnabled()`, `toHaveText()`, `toContainText()`, `toHaveValue()`.
+
+### Keep tests readable
+
+A test should read like the steps a person takes in the app, top to bottom, so that someone new to the project understands it without looking anything up:
+
+```ts title="checkout.test.ts"
+import { test, expect } from '@mobilewright/test';
+
+test('checkout shows the order total', async ({ screen }) => {
+  await screen.getByText('Coffee').tap();
+  await screen.getByRole('button', { name: 'Add to cart' }).tap();
+  await screen.getByText('Croissant').tap();
+  await screen.getByRole('button', { name: 'Add to cart' }).tap();
+
+  await screen.getByRole('button', { name: 'View cart' }).tap();
+  await screen.getByRole('button', { name: 'Check out' }).tap();
+
+  await expect(screen.getByText('Order total: $7.50')).toBeVisible();
+});
+```
+
+- Write every step inline. Don't write helper functions or page objects to save a few lines: a reader would have to look each one up, and repeating a `tap()` in several tests is fine. Reuse the helpers an existing suite already has (section 4).
+- Don't wait with `sleep` or `setTimeout`, and don't raise a timeout to make a test pass. Actions wait for their element, and `expect` retries until it passes. When the app needs time, assert what shows it is ready, such as `await expect(screen.getByText('Order placed')).toBeVisible()`.
+- End with one assertion of the exact thing the user should see. Don't accept several possible screens with `.or()`, and don't add `.first()` to hide a locator that matches more than one element. If you don't know what the app should show, find out on the device or in the app's source, and assert that.
+- Group the steps with blank lines. Use `test.step()` only when the user wants named steps in the report.
+
+### Tests for known bugs
+
+When the user wants a test for a bug you found, or that they reported, the test asserts the behavior the app should have, so it fails until the bug is fixed:
+
+```ts title="checkout.test.ts"
+test('closing the order confirmation returns to the menu', { tag: '@regression' }, async ({ screen }) => {
+  await screen.getByText('Coffee').tap();
+  await screen.getByRole('button', { name: 'Add to cart' }).tap();
+  await screen.getByRole('button', { name: 'View cart' }).tap();
+  await screen.getByRole('button', { name: 'Check out' }).tap();
+  await screen.getByRole('button', { name: 'Close' }).tap();
+
+  // Fails: the app crashes to the home screen.
+  // Seen 2026-12-17 on a Pixel 9, Android 16, app 2.4.0 (112):
+  // java.lang.IndexOutOfBoundsException: index: 0, size: 0
+  // https://app.mobilenext.ai/dashboard/sessions/<session id>
+  await expect(screen.getByText('Menu')).toBeVisible();
+});
+```
+
+- Name the test after the behavior the app should have, not after the bug, its number or its severity.
+- Tag it `@regression`. `npx mobilewright test --grep @regression` runs only these tests.
+- Above the assertion that fails, write a comment that says what happens instead, and where it was seen: the date, the device model, the OS version and the app version. Add the evidence: a line from the log or the path of a screenshot, and the link to the session when the device was a Mobile Next Cloud device. Leave out tokens and personal data.
+- Don't change the assertion to make the test pass. Remove the comment once the bug is fixed and the test passes.
 
 ## 6. App state
 
@@ -211,7 +261,7 @@ Each run allocates a device and uses paid minutes, which the user agreed to in s
 
 A first-launch test (section 6) needs a device without app data on every run, and you must not clear it yourself. Before each of its three runs, ask the user to delete the app from the device and install it again without opening it, and wait until they confirm. The local config has no `installApps`, so Mobilewright launches the installed app and fails if it is missing. Run first-launch test files on their own, not together with other test files.
 
-If a test fails because the app behaves wrongly, don't change the assertion to match the app. Report it to the user as a probable bug, with the step, the expected result and the actual result.
+If a test fails because the app behaves wrongly, don't change the assertion to match the app. Report it to the user as a probable bug, with the step, the expected result and the actual result. If the user wants a test for it, write it as section 5's tests for known bugs.
 
 Never commit or push. Leave the changes in the working tree for the user.
 
@@ -344,6 +394,10 @@ End with this checklist:
 | --- | --- |
 | Tapping coordinates, or using a Mobile MCP `ref` | `getByTestId`, then `getByText` / `getByLabel`, then `getByRole` (section 5) |
 | Changing an assertion until the test passes | Report a probable app bug (section 8) |
+| `sleep`, `setTimeout` or a longer timeout to wait for the app | Assert what shows the app is ready (section 5) |
+| Helper functions or page objects in a new suite | Write every step inline (section 5) |
+| `.or()` to accept several screens, or `.first()` to hide an ambiguous locator | One assertion of the exact thing the user should see (section 5) |
+| A test for a bug named after the bug, its number or its severity | Name it after the expected behavior, tag it `@regression` and say where the bug was seen (section 5) |
 | Calling `app.clearData()` or `clearAppData()`, uninstalling or reinstalling the app | Ask the user to delete the app and install it again (section 8) |
 | Hardcoding a password, or writing it to `.env` | Read it from `process.env` (section 7) |
 | `fill(password)` without `mask` | `fill(password, { mask: true })` (section 7) |
