@@ -12,7 +12,11 @@ export interface TestCommandOptions {
   shard?: string;
   workers?: string;
   reporter?: string;
+  /** `true` when the flag is given without a mode. */
+  updateSnapshots?: string | boolean;
 }
+
+const UPDATE_SNAPSHOTS_MODES = ['all', 'changed', 'missing', 'none', 'default'];
 
 /**
  * Turns `mobilewright test` flags into Playwright config overrides, which take
@@ -44,6 +48,14 @@ export function buildConfigOverrides(opts: TestCommandOptions): Record<string, u
       if (n === 'html') return [n, { outputFolder: HTML_REPORT_DIR }];
       return [n];
     });
+  }
+  if (opts.updateSnapshots) {
+    // like playwright, the flag without a mode rewrites the snapshots that changed
+    const mode = opts.updateSnapshots === true ? 'changed' : opts.updateSnapshots;
+    if (!UPDATE_SNAPSHOTS_MODES.includes(mode)) {
+      throw new Error(`--update-snapshots must be one of ${UPDATE_SNAPSHOTS_MODES.join(', ')}, got: ${mode}`);
+    }
+    overrides.updateSnapshots = mode;
   }
   return overrides;
 }

@@ -53,6 +53,15 @@ export const DEFAULT_ALLOCATION_TIMEOUT = 15 * 60_000;
 export interface MobilewrightExpectConfig {
   /** Default timeout for assertions (toBeVisible, toHaveText, etc.) in ms. Default: 5000. */
   timeout?: number;
+  /** Defaults for toHaveScreenshot(), as in Playwright. */
+  toHaveScreenshot?: {
+    maxDiffPixels?: number;
+    maxDiffPixelRatio?: number;
+    threshold?: number;
+    scale?: 'css' | 'device';
+    /** Where snapshots are stored, overriding `snapshotPathTemplate` for toHaveScreenshot(). */
+    pathTemplate?: string;
+  };
 }
 
 export interface MobilewrightProjectConfig {
@@ -116,6 +125,10 @@ export interface MobilewrightConfig {
   testIgnore?: string | RegExp | Array<string | RegExp>;
   /** Output directory for test artifacts. Default: test-results. */
   outputDir?: string;
+  /** Where toHaveScreenshot() snapshots are stored, as in Playwright. Default: '{snapshotDir}/{testFileDir}/{testFileName}-snapshots/{arg}{-projectName}{-snapshotSuffix}{ext}'. */
+  snapshotPathTemplate?: string;
+  /** Which snapshots to write, as `mobilewright test --update-snapshots` does. 'default' writes the missing ones, as Playwright does. Default: 'missing'. */
+  updateSnapshots?: 'all' | 'changed' | 'missing' | 'none' | 'default';
   /** Per-test timeout in ms. */
   timeout?: number;
   /** Hard cap on the entire test suite run in ms. */

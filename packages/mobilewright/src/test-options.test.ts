@@ -15,6 +15,18 @@ function errorFor(opts: TestCommandOptions): string {
 }
 
 test.describe('buildConfigOverrides', () => {
+  test('--update-snapshots without a mode rewrites the snapshots that changed, like playwright', () => {
+    expect(overridesFor({ updateSnapshots: true })).toEqual({ updateSnapshots: 'changed' });
+  });
+
+  test('--update-snapshots takes a mode', () => {
+    expect(overridesFor({ updateSnapshots: 'all' })).toEqual({ updateSnapshots: 'all' });
+  });
+
+  test('--update-snapshots rejects an unknown mode', () => {
+    expect(errorFor({ updateSnapshots: 'everything' })).toBe('--update-snapshots must be one of all, changed, missing, none, default, got: everything');
+  });
+
   test('returns no overrides when no flags are given', () => {
     expect(overridesFor({})).toEqual({});
   });

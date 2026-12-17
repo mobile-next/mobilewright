@@ -1,4 +1,5 @@
 import {
+  expect as playwrightExpect,
   test as playwrightTest,
   type TestInfo,
   type TestType,
@@ -22,8 +23,9 @@ import {
   type AllocationHandle,
   terminateAppIfRunning,
 } from 'mobilewright';
-import { expect, setSoftFailureHandler, setDefaultStepFn } from '@mobilewright/core';
-import type { App, Device, Screen, StepFn } from '@mobilewright/core';
+import { expect, ExpectError, setSoftFailureHandler, setDefaultStepFn, setScreenshotMatcher } from '@mobilewright/core';
+import type { App, Device, Screen, ScreenshotAssertion, StepFn } from '@mobilewright/core';
+import { playwrightReceiverFor } from './screenshot-matcher.js';
 import {
   assertValidZipFile,
   isRemoteAppReference,
@@ -37,6 +39,8 @@ import {
   shouldAttachScreenshot,
   parseViewTreeOption,
   resolveInstallAppPaths,
+  devicePlatformIn,
+  snapshotSuffixFor,
 } from './fixture-helpers.js';
 
 const debug = createDebug('mw:test:fixtures');
@@ -55,10 +59,50 @@ interface SoftFailureReporter {
   _failWithError(error: Error): void;
 }
 
-// expect.soft(): mark the test failed and record the error, but keep running.
-setSoftFailureHandler((error) => {
+// Mark the test failed and record the error, but keep running.
+function failTestAndContinue(error: Error): void {
   (base.info() as unknown as SoftFailureReporter)._failWithError(error);
-});
+}
+
+// expect.soft()
+setSoftFailureHandler(failTestAndContinue);
+
+// The one Playwright matcher called on the stand-in page and locator. Playwright types expect() of a
+// Page or Locator only, and the stand-ins are neither, so this is the boundary where the types meet.
+interface PlaywrightScreenshotAssertions {
+  toHaveScreenshot(...args: unknown[]): Promise<void>;
+  not: PlaywrightScreenshotAssertions;
+}
+
+// toHaveScreenshot() is Playwright's own matcher: it names, stores, updates (--update-snapshots) and
+// compares the snapshot, and attaches expected, actual and diff. Mobilewright only takes the screenshots.
+// Where a browser test has the host's platform in the file name, this has the device's: the screenshot
+// depends on the device, not on the machine running the test.
+async function matchWithPlaywright(assertion: ScreenshotAssertion): Promise<void> {
+  const { name, options, negated, timeout } = assertion;
+  const testInfo = base.info();
+  const receiver: PlaywrightScreenshotAssertions = playwrightExpect.configure({ timeout })(playwrightReceiverFor(assertion)) as unknown as PlaywrightScreenshotAssertions;
+  const assertions = negated ? receiver.not : receiver;
+  const args = name === undefined ? [options ?? {}] : [name, options ?? {}];
+  const hostSuffix = testInfo.snapshotSuffix;
+  const errorsBefore = testInfo.errors.length;
+  // the matcher reads the suffix before its first await; restored once it is done, so a snapshot
+  // taken with Playwright's own expect in the same test keeps the host's suffix
+  testInfo.snapshotSuffix = snapshotSuffixFor(testInfo.project.name, devicePlatformIn(testInfo.annotations)) ?? hostSuffix;
+  try {
+    await assertions.toHaveScreenshot(...args);
+  } finally {
+    testInfo.snapshotSuffix = hostSuffix;
+  }
+  // Playwright writes a missing snapshot and fails the test without throwing, pointing at this file.
+  // Report it again as an ExpectError, which points at the test's own toHaveScreenshot() line.
+  for (const error of testInfo.errors.splice(errorsBefore)) {
+    // the recorded message starts with the name of the error it came from
+    failTestAndContinue(new ExpectError((error.message ?? '').replace(/^Error: /, '')));
+  }
+}
+
+setScreenshotMatcher(matchWithPlaywright);
 
 async function attachVideo(testInfo: TestInfo, url: string | undefined, localPath: string): Promise<void> {
   if (url) {

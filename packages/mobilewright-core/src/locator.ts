@@ -146,6 +146,11 @@ export class Locator {
     return queryAll(roots, this.strategy).length;
   }
 
+  /** @internal The driver, for toHaveScreenshot(), which captures without reporting steps. */
+  get _driver(): MobilewrightDriver {
+    return this.driver;
+  }
+
   async all(): Promise<Locator[]> {
     const roots = await this.driver.getViewHierarchy();
     const matches = queryAll(roots, this.strategy);

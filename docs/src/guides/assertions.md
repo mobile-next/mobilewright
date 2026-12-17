@@ -85,6 +85,17 @@ await expect(screen.getByLabel('Email')).toHaveValue(/example\.com/);
 |-----------|-------------|
 | `toHaveValue(expected)` | Value matches exactly (string) or by pattern (RegExp) |
 
+### Screenshot
+
+```typescript
+await expect(screen).toHaveScreenshot('order.png');
+await expect(screen.getByTestId('cart')).toHaveScreenshot('cart.png');
+```
+
+| Assertion | Passes when |
+|-----------|-------------|
+| `toHaveScreenshot([name], [options])` | The screen, or the element, looks like the stored screenshot. See [Visual comparisons](./screenshots.md#visual-comparisons) |
+
 ## Negation
 
 Add `.not` before any assertion to negate it:

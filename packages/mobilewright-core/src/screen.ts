@@ -161,6 +161,21 @@ export class Screen {
     this.root._stepFn = fn;
   }
 
+  /** @internal The reporter step function, for expect(screen). */
+  get _stepFn(): StepFn | null {
+    return this.root._stepFn;
+  }
+
+  /** @internal The default timeout of expect(screen) assertions. */
+  get _expectTimeout(): number | undefined {
+    return this.locatorDefaults.expectTimeout;
+  }
+
+  /** @internal The driver, for toHaveScreenshot(), which captures without reporting steps. */
+  get _driver(): MobilewrightDriver {
+    return this.driver;
+  }
+
   private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
     return runStep(this.root._stepFn, title, fn);
   }

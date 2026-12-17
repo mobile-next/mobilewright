@@ -234,7 +234,7 @@ The web-first surface for driving content is supported: navigation, the `getBy*`
 Some Playwright capabilities have no equivalent inside an embedded web view and will throw if called:
 
 - Network interception (`page.route`, `routeFromHAR`)
-- Screenshots / visual snapshots (`page.screenshot`, `toHaveScreenshot`)
+- Screenshots / visual snapshots (`page.screenshot`, `toHaveScreenshot` on a page or a web locator). [`expect(screen).toHaveScreenshot()`](./screenshots.md#visual-comparisons) captures the whole screen, the web view included
 - Dialogs, downloads, file choosers, and multiple tabs / popups
 - `page.pdf`, `page.addInitScript`, browser contexts
 
