@@ -6,7 +6,6 @@ import type {
   AllocatedDevice,
   AllocationCriteria,
   AppInfo,
-  Bounds,
   ConnectionConfig,
   DeviceInfo,
   DeviceSettings,
@@ -31,10 +30,8 @@ import type {
   SwipeOptions,
   ViewNode,
   WebViewBridge,
-  WebViewInfo,
-  WebViewSession,
 } from '@mobilewright/protocol';
-import { NoDeviceAvailableError, gestureSequenceToTapActions, osVersionSatisfies, parseOsVersion } from '@mobilewright/protocol';
+import { NoDeviceAvailableError, gestureSequenceToTapActions, mobilecliWebViewBridge, osVersionSatisfies, parseOsVersion } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { resolveMobilecliBinary } from './resolve-binary.js';
 import { ensureAgentInstalled } from './agent.js';
@@ -127,20 +124,6 @@ interface MobilecliDevicesResponse {
   data: { devices: MobilecliDeviceEntry[]; };
 }
 
-/** A single embedded webview as returned by device.webview.list */
-interface MobilecliWebViewEntry {
-  id: string;
-  url: string;
-  title: string;
-  bundleId?: string;
-  processName?: string;
-  bounds?: Bounds;
-  isVisible?: boolean;
-}
-
-/** RPC caller bound to a device, used by the webview session. */
-type WebViewRpcCall = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
-
 const VALID_PLATFORMS = new Set<string>(['ios', 'android']);
 const VALID_DEVICE_TYPES = new Set<string>(['real', 'simulator', 'emulator']);
 const VALID_DEVICE_STATES = new Set<string>(['online', 'offline']);
@@ -197,70 +180,6 @@ function assertValidZipFile(path: string): void {
 }
 
 const debug = createDebug('mw:driver-mobilecli');
-
-/**
- * A WebViewSession backed by mobilecli's device.webview.* RPC methods.
- * Bound to a single webview `id`; the deviceId is injected by the caller.
- * The core's WebLocator drives the page through evaluate() and the injected
- * DOM selector engine.
- */
-class MobilecliWebViewSession implements WebViewSession {
-  constructor(
-    private readonly call: WebViewRpcCall,
-    private readonly id: string,
-  ) {}
-
-  async evaluate<T = unknown>(expr: string): Promise<T> {
-    // mobilecli evaluates the expression and returns the value directly
-    // (not wrapped in a { result } envelope).
-    debug('webview.evaluate len=%d prefix=%j', expr.length, expr.slice(0, 100));
-    const result = await this.call<T>('device.webview.evaluate', {
-      id: this.id,
-      expression: expr,
-    });
-    if (expr.length < 2000) {
-      debug('webview.evaluate done len=%d result=%j', expr.length, result);
-    } else {
-      debug('webview.evaluate done len=%d', expr.length);
-    }
-    return result;
-  }
-
-  async goto(url: string): Promise<void> {
-    await this.call('device.webview.goto', { id: this.id, url });
-  }
-
-  async goBack(): Promise<void> {
-    await this.call('device.webview.goBack', { id: this.id });
-  }
-
-  async goForward(): Promise<void> {
-    await this.call('device.webview.goForward', { id: this.id });
-  }
-
-  async reload(): Promise<void> {
-    await this.call('device.webview.reload', { id: this.id });
-  }
-
-  async url(): Promise<string> {
-    return this.call<string>('device.webview.url', { id: this.id });
-  }
-
-  async title(): Promise<string> {
-    return this.call<string>('device.webview.title', { id: this.id });
-  }
-
-  async waitForLoadState(state?: 'load' | 'domcontentloaded'): Promise<void> {
-    await this.call('device.webview.waitForLoadState', {
-      id: this.id,
-      ...(state !== undefined && { state }),
-    });
-  }
-
-  async close(): Promise<void> {
-    // mobilecli has no webview-close RPC; webviews are owned by the host app.
-  }
-}
 
 export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
   private session: { deviceId: string; deviceName: string; platform: Platform; deviceType: DeviceType; rpc: RpcClient } | null = null;
@@ -731,21 +650,7 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
   // ─── WebView ─────────────────────────────────────────────────
 
   get webViewBridge(): WebViewBridge {
-    const call: WebViewRpcCall = (method, params) => this.call(method, params);
-    return {
-      listWebViews: async (): Promise<WebViewInfo[]> => {
-        const entries = await this.call<MobilecliWebViewEntry[]>('device.webview.list');
-        return entries.map((e) => ({
-          id: e.id,
-          url: e.url,
-          title: e.title,
-          ...(e.bounds && { nativeBounds: e.bounds }),
-        }));
-      },
-      attachWebView: async (id: string): Promise<WebViewSession> => {
-        return new MobilecliWebViewSession(call, id);
-      },
-    };
+    return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
   }
 
   // ─── Helpers ─────────────────────────────────────────────────
