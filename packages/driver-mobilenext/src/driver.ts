@@ -100,7 +100,8 @@ interface MobileNextOrientationResponse {
 }
 
 interface MobileNextUIDumpResponse {
-  elements: MobileNextElement[];
+  // mobilecli leaves this out when the screen has no elements.
+  elements?: MobileNextElement[];
 }
 
 interface MobileNextDevicesResponse {
@@ -292,7 +293,7 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
 
   async getViewHierarchy(): Promise<ViewNode[]> {
     const result = await this.call<MobileNextUIDumpResponse>('device.dump.ui');
-    return result.elements.map(elementToViewNode);
+    return (result.elements ?? []).map(elementToViewNode);
   }
 
   // ─── Input ──────────────────────────────────────────────────
