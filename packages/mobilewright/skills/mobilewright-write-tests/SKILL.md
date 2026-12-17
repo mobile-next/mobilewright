@@ -1,6 +1,6 @@
 ---
 name: mobilewright-write-tests
-description: Use when asked to write smoke, acceptance or regression tests for an iOS or Android app, to turn a flow explored with Mobile MCP into repeatable tests, or to run Mobilewright tests in GitHub Actions.
+description: Use when asked to write smoke, acceptance or regression tests for an iOS or Android app, to add Mobilewright to a project (also one without a package.json, such as a native Xcode or Gradle app), to turn a flow explored with Mobile MCP into repeatable tests, or to run Mobilewright tests in GitHub Actions.
 ---
 
 # Write Mobilewright tests
@@ -36,10 +36,48 @@ Check the repository with your own file tools before writing anything.
 Choose where the tests live:
 
 - If `package.json` exists at the repository root, use the root.
-- If not (a native-only Xcode or Gradle repository), create `mobile-tests/` with its own `package.json`, and run every command below from `mobile-tests/`.
+- If not (a native-only Xcode, Gradle or Flutter repository), create `mobile-tests/` with its own `package.json`, and run every command below from `mobile-tests/`. Use that name, not `tests/`: the folder is a Node.js project of its own, and `tests/` often exists already for something else. `create-mobilewright` uses the same name.
 - In a monorepo, use the package that owns the app. If more than one package could own it, ask the user.
 
 ## 3. Greenfield setup
+
+### Node.js
+
+Mobilewright needs Node.js 22.12 or newer. Check before you install anything:
+
+```bash
+node --version
+```
+
+If `node` is missing or older, stop and ask the user to install a current Node.js, from nodejs.org or with the version manager they already use (nvm, fnm, Volta, Homebrew). Don't install Node.js or switch its version yourself, and don't add a version manager to the project.
+
+### A repository without `package.json`
+
+Create the test project in `mobile-tests/` at the repository root:
+
+```bash
+mkdir mobile-tests && cd mobile-tests
+npm init -y
+npm pkg set private=true --json
+npm pkg set scripts.test="mobilewright test"
+npm i -D mobilewright @mobilewright/test
+npx mobilewright init
+```
+
+`private` keeps the folder from being published to npm by mistake, and the `test` script replaces the failing placeholder that `npm init -y` writes. No `tsconfig.json` is needed, and `"type"` can stay as `npm init` set it: Mobilewright runs `.ts` tests that use `import` either way.
+
+Add `mobile-tests/.gitignore`:
+
+```text title="mobile-tests/.gitignore"
+node_modules/
+/test-results/
+/playwright-report/
+/mobilewright-report/
+```
+
+Keep `package-lock.json`: CI installs from it. Then go to "Set the config".
+
+### A repository with `package.json`
 
 Use the package manager the lockfile names: `package-lock.json` is npm, `pnpm-lock.yaml` is pnpm, `yarn.lock` is yarn, `bun.lock` or `bun.lockb` is bun. With npm:
 
@@ -52,7 +90,9 @@ Install both packages. Tests import from `@mobilewright/test`, and installing `m
 
 `npx mobilewright init` writes `mobilewright.config.ts` and `example.test.ts`. It skips any file that already exists. Don't use `npm init mobilewright` or `create-mobilewright`: they are interactive and overwrite the config.
 
-Set `platform` and `bundleId` in `mobilewright.config.ts`:
+### Set the config
+
+In both cases, set `platform` and `bundleId` in `mobilewright.config.ts`:
 
 - iOS: `PRODUCT_BUNDLE_IDENTIFIER` in the Xcode project, or `CFBundleIdentifier` in `Info.plist`.
 - Android: `applicationId` in `build.gradle` or `build.gradle.kts`.
@@ -86,6 +126,8 @@ Never restructure, rename or "clean up" existing tests.
 ## 5. Explore, then write
 
 Walk the flow on the device with Mobile MCP first. Read each screen with `mobile_list_elements_on_screen`, not with screenshots.
+
+Without a local simulator, emulator or device (on Linux, or a Mac without Xcode), explore on a Mobile Next Cloud device instead, with the `mobilenext` command line: `mobilenext device allocate --platform android --app <apk> --launch`, then `mobilenext device snapshot`. Its lines show an element's identifier after `#`, for example `@e7 [Button] "Add" #add-button`: pass `add-button` to `getByTestId`. Release the device when you finish: `mobilenext device release`. The tests then run on the cloud too, with the config in section 9 and `MOBILENEXT_API_KEY` set.
 
 Map each element to a locator, in this order:
 
@@ -284,5 +326,8 @@ End with this checklist:
 | `fill(password)` without `mask` | `fill(password, { mask: true })` (section 7) |
 | `npx mobilewright test --reporter ...` in CI | Set `reporter` in the config; the flag drops the Mobile Next upload |
 | `npm ci` in a pnpm, Yarn or Bun repository | The lockfile's install command (section 9) |
+| `npm init mobilewright` or `create-mobilewright` | `npm i -D mobilewright @mobilewright/test`, then `npx mobilewright init` (section 3) |
+| Installing Node.js, or switching its version | Ask the user (section 3) |
+| Tests in `tests/` of a repository without `package.json` | A separate `mobile-tests/` project (section 2) |
 | Removing the `if:` from the CI jobs | Keep it; fork and Dependabot pull requests get no secrets |
 | Committing or pushing | Leave changes in the working tree |

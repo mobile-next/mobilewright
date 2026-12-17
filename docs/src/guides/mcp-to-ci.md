@@ -81,11 +81,14 @@ In the same session, ask the agent to write down what it just did:
 Now write that as a Mobilewright test.
 ```
 
-If the project does not use Mobilewright yet, the agent (or you) can add it first:
+If the project does not use Mobilewright yet, the agent adds it first. These commands ask nothing and keep any config that already exists:
 
 ```bash
-npm init mobilewright@latest
+npm i -D mobilewright @mobilewright/test
+npx mobilewright init
 ```
+
+In a repository without a `package.json`, such as a native Xcode or Gradle app, the tests get a Node.js project of their own, in `mobile-tests/`. The [`mobilewright-write-tests` skill](https://github.com/mobile-next/mobilewright/blob/main/packages/mobilewright/skills/mobilewright-write-tests/SKILL.md) teaches an agent every step. If you add Mobilewright yourself, `npm init mobilewright@latest` does it interactively, but it replaces an existing config.
 
 The prompt does not say which locators to use. The agent already knows the role, test ID and text of every element it saw, so the locators come straight from the session. This is the file it wrote for the flow above, unchanged:
 
