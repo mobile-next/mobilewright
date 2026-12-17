@@ -259,6 +259,19 @@ await screen.getByRole('button', { name: 'Save' }).tap();
 Other roles are never named by their children, so a `list` isn't named by its items.
 The one exception is a `textfield`, which is named by its floating label (see above).
 
+## Strict mode
+
+Like Playwright, a locator used for an action (`tap`, `fill`, `check`, …) or a single-element query or assertion (`getText`, `isVisible`, `toBeVisible`, …) must resolve to exactly one element. When it matches several, the call fails at once — not after the timeout — with the locator and the matches spelled out:
+
+```text
+strict mode violation: getByRole('button') resolved to 2 elements:
+  1) Button "Submit" [submitBtn]
+  2) Button "Cancel" [cancelBtn]
+Narrow the locator, or use .first(), .last(), .nth(i) or .filter().
+```
+
+`count()`, `all()`, `first()`, `last()`, `nth()` and `expect(...).toHaveCount()` are not strict. A text or label locator can match a control and its repeated native caption, such as a button and its unidentifiable, non-interactive `StaticText` child. In that case the action or single-element read uses the control. Distinct nested controls still cause a strict-mode error.
+
 ## Notes and known gaps
 
 - **Classes with no role.** Anything not listed above has no role mapping —

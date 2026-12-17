@@ -322,6 +322,8 @@ const count = await items.count();                 // current number of matches
 await items.nth(1).tap();                          // second item, zero-based
 ```
 
+Native locators are strict. Actions and single-element queries fail immediately when several elements match. Narrow the locator with `filter()` or choose a match with `first()`, `last()` or `nth()`. See the [locator guide](https://mobilewright.dev/docs/guides/locators#strict-mode) for details.
+
 ### Actions and assertions
 
 Locator actions wait for elements to be visible, enabled, and stable before interacting:
