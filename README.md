@@ -221,6 +221,8 @@ Add this to a client that uses `mcpServers` configuration, such as Claude Deskto
 
 Your MCP client starts the server using this command. Reconnect or restart the client after saving the configuration. Clients with a different configuration format can register the same command and arguments; see the [client setup guide](https://github.com/mobile-next/mobile-mcp#installation-and-configuration).
 
+To check your machine before the first session, run `npx -y @mobilewright/mcp@latest doctor`. It runs the same checks as `npx mobilewright doctor`.
+
 ### Try it
 
 First ask your agent:

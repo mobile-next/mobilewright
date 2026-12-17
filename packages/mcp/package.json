@@ -12,7 +12,8 @@
     "mcp": "index.js"
   },
   "dependencies": {
-    "@mobilenext/mobile-mcp": "^1.0.16"
+    "@mobilenext/mobile-mcp": "^1.0.16",
+    "mobilewright": "^0.0.1"
   },
   "repository": {
     "type": "git",
