@@ -38,23 +38,43 @@ test('explicit apiKey overrides MOBILENEXT_API_KEY', () => {
 // Cloud devices run the same mobilecli agent, whose tap/longpress params are
 // Go ints — fractional coordinates are rejected. tap() rounds; the other
 // pointer actions must too.
+type RecordedCall = { method: string; params: Record<string, unknown> };
+
+function driverWithRecordingSession(platform: 'ios' | 'android' = 'android'): { driver: MobileNextDriver; calls: RecordedCall[] } {
+  const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
+  const calls: RecordedCall[] = [];
+  (driver as any).session = {
+    deviceId: 'cloud-device',
+    platform,
+    rpc: {
+      call: async (method: string, params: Record<string, unknown>) => { calls.push({ method, params }); return {}; },
+      disconnect: async () => {},
+    },
+  };
+  return { driver, calls };
+}
+
+test.describe('launchApp() args and env', () => {
+  test('an iOS app gets args as launch arguments and env as its environment', async () => {
+    const { driver, calls } = driverWithRecordingSession('ios');
+    await driver.launchApp('com.example.app', { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } });
+    expect(calls).toEqual([{
+      method: 'device.apps.launch',
+      params: { deviceId: 'cloud-device', bundleId: 'com.example.app', args: ['-featureX', 'on'], env: { LOG_LEVEL: 'debug' } },
+    }]);
+  });
+
+  test('an Android app gets args as key=value and no env', async () => {
+    const { driver, calls } = driverWithRecordingSession('android');
+    await driver.launchApp('com.example.app', { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } });
+    expect(calls).toEqual([{
+      method: 'device.apps.launch',
+      params: { deviceId: 'cloud-device', bundleId: 'com.example.app', args: ['featureX=on'] },
+    }]);
+  });
+});
+
 test.describe('pointer coordinates are sent as integers', () => {
-  type RecordedCall = { method: string; params: Record<string, unknown> };
-
-  function driverWithRecordingSession(): { driver: MobileNextDriver; calls: RecordedCall[] } {
-    const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
-    const calls: RecordedCall[] = [];
-    (driver as any).session = {
-      deviceId: 'cloud-device',
-      platform: 'android',
-      rpc: {
-        call: async (method: string, params: Record<string, unknown>) => { calls.push({ method, params }); return {}; },
-        disconnect: async () => {},
-      },
-    };
-    return { driver, calls };
-  }
-
   function sentCoordinates(calls: RecordedCall[]): Array<{ x: unknown; y: unknown }> {
     return calls.map(({ params }) => ({ x: params.x, y: params.y }));
   }

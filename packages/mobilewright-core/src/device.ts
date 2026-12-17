@@ -1,6 +1,7 @@
 import createDebug from 'debug';
 import type {
   AppInfo,
+  AppLaunchOptions,
   ConnectionConfig,
   DeviceSettings,
   Geolocation,
@@ -35,6 +36,8 @@ export interface DeviceOptions {
   appLaunchTimeout?: number;
   /** Timeout for app installation in ms. Default: none (no limit). */
   installTimeout?: number;
+  /** Default `args` and `env` of every launchApp(). A call's own keys are merged over them. */
+  launchOptions?: AppLaunchOptions;
 }
 
 function raceWithTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -176,7 +179,7 @@ export class Device {
   }
 
   private async _launchApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
-    await this.driver.launchApp(bundleId, opts);
+    await this.driver.launchApp(bundleId, this.withLaunchDefaults(opts));
     if (opts?.noWaitAfter) {
       return;
     }
@@ -200,6 +203,21 @@ export class Device {
       }
       throw err;
     }
+  }
+
+  /** Merges the call's `args` and `env` over the device's defaults, key by key. The call wins on a clash. */
+  private withLaunchDefaults(opts?: LaunchOptions): LaunchOptions | undefined {
+    const defaults = this.opts.launchOptions;
+    if (!defaults) {
+      return opts;
+    }
+    const hasArgs = defaults.args !== undefined || opts?.args !== undefined;
+    const hasEnv = defaults.env !== undefined || opts?.env !== undefined;
+    return {
+      ...opts,
+      ...(hasArgs && { args: { ...defaults.args, ...opts?.args } }),
+      ...(hasEnv && { env: { ...defaults.env, ...opts?.env } }),
+    };
   }
 
   async terminateApp(bundleId: string): Promise<void> {

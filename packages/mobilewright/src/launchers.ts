@@ -1,4 +1,4 @@
-import type { Platform, DeviceInfo, DeviceType, DeviceSettings, MobilewrightDriver } from '@mobilewright/protocol';
+import type { Platform, DeviceInfo, DeviceType, DeviceSettings, MobilewrightDriver, AppLaunchOptions } from '@mobilewright/protocol';
 import { Device } from '@mobilewright/core';
 import { MobilecliDriver, DEFAULT_URL } from '@mobilewright/driver-mobilecli';
 import { toArray } from './config.js';
@@ -39,6 +39,8 @@ export interface ConnectDeviceParams {
   appLaunchTimeout?: number;
   installTimeout?: number;
   deviceSettings?: DeviceSettings;
+  /** Default `args` and `env` of every `device.launchApp()`. */
+  launchOptions?: AppLaunchOptions;
 }
 
 export interface FindDeviceParams {
@@ -58,6 +60,7 @@ export async function connectDevice(params: ConnectDeviceParams): Promise<Device
     },
     appLaunchTimeout: params.appLaunchTimeout,
     installTimeout: params.installTimeout,
+    launchOptions: params.launchOptions,
   });
   await device.connect({
     platform: params.platform,
