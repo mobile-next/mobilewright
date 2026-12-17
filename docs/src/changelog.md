@@ -7,6 +7,16 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.2.0] (2026-12-17)
+* Chore: upgrade mobilecli to 1.0.28 ([#521](https://github.com/mobile-next/mobilewright/pull/521))
+* Perf(Android): reading the screen is 2 to 7 times faster for most apps ([mobilecli#647](https://github.com/mobile-next/mobilecli/pull/647)), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Perf(iOS): reading the screen is faster, about 3 times on a simulator. The status bar is no longer part of the UI tree, so a locator for its clock or battery finds nothing ([mobilecli#656](https://github.com/mobile-next/mobilecli/pull/656)), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Fix: `page.goto()` and a wait after a reload wait for the new page in webviews of an app, instead of returning on the old one ([mobilecli#663](https://github.com/mobile-next/mobilecli/pull/663))
+* Fix(iOS): screen recording works on iOS 27 ([mobilecli#660](https://github.com/mobile-next/mobilecli/pull/660))
+* Fix(iOS): the app under test stays in front when the agent starts on a simulator ([mobilecli#662](https://github.com/mobile-next/mobilecli/pull/662))
+* Fix(iOS): taps land in the right place while an app is busy, and in iPhone-only apps on an iPad in landscape ([mobilecli#654](https://github.com/mobile-next/mobilecli/pull/654)), thanks to [@winchesterdeeplay](https://github.com/winchesterdeeplay)
+* Fix(iOS): real devices mount the developer disk image themselves, for example after a restart ([mobilecli#658](https://github.com/mobile-next/mobilecli/pull/658))
+
 ## [1.1.0] (2026-12-10)
 * Feat: `dialog.tap()` accepts a regular expression for the button caption ([#500](https://github.com/mobile-next/mobilewright/pull/500))
 * Fix: web `textContent()`, `innerText()`, `innerHTML()` and `inputValue()` wait for the element to be attached, not visible, like Playwright ([#371](https://github.com/mobile-next/mobilewright/pull/371))
