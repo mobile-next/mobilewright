@@ -53,6 +53,24 @@ function simpleAlert(): ViewNode[] {
   ])];
 }
 
+// React Native's Alert.alert sets a custom title view whose id is alert_title, and keeps an empty message view.
+function reactNativeAlert(): ViewNode[] {
+  return [node({ identifier: 'android:id/content' }, [
+    node({ type: 'android.widget.TextView', identifier: 'com.example:id/alert_title', text: 'Can\'t open this URL' }),
+    node({ type: 'android.widget.TextView', identifier: 'android:id/message', text: '' }),
+    button('android:id/button1', 'OK', 200),
+  ])];
+}
+
+function reactNativeConfirmAlert(): ViewNode[] {
+  return [node({ identifier: 'android:id/content' }, [
+    node({ type: 'android.widget.TextView', identifier: 'com.example:id/alert_title', text: 'Delete item' }),
+    node({ type: 'android.widget.TextView', identifier: 'android:id/message', text: 'This cannot be undone.' }),
+    button('android:id/button2', 'CANCEL', 100),
+    button('android:id/button1', 'DELETE', 200),
+  ])];
+}
+
 function listDialogWithCancel(): ViewNode[] {
   return [node({ identifier: 'android:id/content' }, [
     node({ type: 'android.widget.TextView', identifier: 'com.example:id/alertTitle', text: 'Choose a Color' }),
@@ -142,6 +160,24 @@ test.describe('dialog detection', () => {
   test('an alert with a text field is of type prompt', async () => {
     const screen = new Screen(createFakeDevice(promptAlert()).driver);
     expect((await firstDialogSeenBy(screen)).type()).toBe('prompt');
+  });
+
+  test('reads the title of a React Native alert', async () => {
+    const screen = new Screen(createFakeDevice(reactNativeAlert()).driver);
+    const dialog = await firstDialogSeenBy(screen);
+    expect(dialog.type()).toBe('alert');
+    expect(dialog.title()).toBe('Can\'t open this URL');
+    expect(dialog.message()).toBe('');
+    expect(dialog.buttons()).toEqual(['OK']);
+  });
+
+  test('reads the title and message of a React Native confirm alert', async () => {
+    const screen = new Screen(createFakeDevice(reactNativeConfirmAlert()).driver);
+    const dialog = await firstDialogSeenBy(screen);
+    expect(dialog.type()).toBe('confirm');
+    expect(dialog.title()).toBe('Delete item');
+    expect(dialog.message()).toBe('This cannot be undone.');
+    expect(dialog.buttons()).toEqual(['CANCEL', 'DELETE']);
   });
 
   test('reads a system permission dialog', async () => {
