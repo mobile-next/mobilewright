@@ -81,12 +81,14 @@ In the same session, ask the agent to write down what it just did:
 Now write that as a Mobilewright test.
 ```
 
-If the project does not use Mobilewright yet, the agent adds it first. These commands ask nothing and keep any config that already exists:
+If the project does not use Mobilewright yet, the agent adds it first. These commands ask nothing:
 
 ```bash
 npm i -D mobilewright @mobilewright/test
 npx mobilewright init
 ```
+
+`init` writes `mobilewright.config.ts` and an `example.test.ts`. Skip it when the project already has a `mobilewright.config` file of any kind, and delete `example.test.ts` once your own test exists.
 
 In a repository without a `package.json`, such as a native Xcode or Gradle app, the tests get a Node.js project of their own, in `mobile-tests/`. The [`mobilewright-write-tests` skill](https://github.com/mobile-next/mobilewright/blob/main/packages/mobilewright/skills/mobilewright-write-tests/SKILL.md) teaches an agent every step. If you add Mobilewright yourself, `npm init mobilewright@latest` does it interactively, but it replaces an existing config.
 
@@ -226,6 +228,8 @@ jobs:
 ```
 
 Key points:
+
+- **Tests in `mobile-tests/`.** In a native repository, where the tests have their own Node.js project, set `defaults.run.working-directory: mobile-tests` on the `test` job, and write the app's path in `installApps` relative to the config: `'../build/app.ipa'`. The [skill's CI section](https://github.com/mobile-next/mobilewright/blob/main/packages/mobilewright/skills/mobilewright-write-tests/SKILL.md#9-ci) lists every change.
 
 - **Build once, test anywhere.** The `build` job compiles the app on a Mac. The `test` job only needs Node.js and the app file, so it can run on a Linux machine, let's say Ubuntu, which costs less and starts faster than a Mac.
 - **Android** works the same way: point `installApps` at your `.apk` and set `platform: 'android'`, or add a [project](../test/projects.md) per platform.
