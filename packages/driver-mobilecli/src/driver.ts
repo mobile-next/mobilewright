@@ -118,7 +118,8 @@ interface MobilecliOrientationResponse {
 }
 
 interface MobilecliUIDumpResponse {
-  elements: MobilecliElement[];
+  // mobilecli 1.0.28 leaves the field out when the screen has no elements
+  elements?: MobilecliElement[];
 }
 
 interface MobilecliDevicesResponse {
@@ -450,7 +451,7 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   async getViewHierarchy(): Promise<ViewNode[]> {
     const result = await this.call<MobilecliUIDumpResponse>('device.dump.ui');
-    return result.elements.map(elementToViewNode);
+    return (result.elements ?? []).map(elementToViewNode);
   }
 
   async tap(x: number, y: number): Promise<void> {
