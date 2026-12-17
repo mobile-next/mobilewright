@@ -1,3 +1,11 @@
+## [1.3.0] (2026-12-17)
+* Chore: upgrade mobilecli to 1.0.29 ([#526](https://github.com/mobile-next/mobilewright/pull/526))
+* Fix(iOS): reading the screen waits until the app's animations end, for at most 2 seconds, as it already does on Android. A tap on a sheet or alert that has just opened is no longer lost, which fixes tests that started failing on simulators with 1.2.0 ([mobilecli#668](https://github.com/mobile-next/mobilecli/pull/668)), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Fix: a screen with no elements reads as an empty screen instead of failing, on local and Mobile Next cloud devices ([#523](https://github.com/mobile-next/mobilewright/pull/523), [#520](https://github.com/mobile-next/mobilewright/pull/520), [mobilecli#668](https://github.com/mobile-next/mobilecli/pull/668)), thanks to [@philogical](https://github.com/philogical)
+* Fix(iOS): `device.setGeolocation(null)` succeeds when no location was set, on iOS 17 and later ([mobilecli#669](https://github.com/mobile-next/mobilecli/pull/669), [mobilecli#670](https://github.com/mobile-next/mobilecli/pull/670))
+* Fix(iOS): an app that was just left for the home screen is no longer brought back when the agent starts on a simulator ([mobilecli#666](https://github.com/mobile-next/mobilecli/pull/666), [mobilecli#670](https://github.com/mobile-next/mobilecli/pull/670))
+* Docs: the mobilewright-write-tests skill sets up Mobilewright in a project without a package.json ([#524](https://github.com/mobile-next/mobilewright/pull/524))
+
 ## [1.2.0] (2026-12-17)
 * Chore: upgrade mobilecli to 1.0.28 ([#521](https://github.com/mobile-next/mobilewright/pull/521))
 * Perf(Android): reading the screen is 2 to 7 times faster for most apps ([mobilecli#647](https://github.com/mobile-next/mobilecli/pull/647)), thanks to [@wswebcreation](https://github.com/wswebcreation)
