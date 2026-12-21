@@ -40,7 +40,8 @@ export async function startMobilecliServer(opts?: {
   }
 
   const verbose = !!process.env['DEBUG'];
-  const serverArgs = ['server', 'start', '--listen', `localhost:${port}`];
+  const address = `localhost:${port}`;
+  const serverArgs = ['server', 'start', '--listen', address];
   if (verbose) {
     serverArgs.push('--verbose');
   }
@@ -66,7 +67,7 @@ export async function startMobilecliServer(opts?: {
     spawnFailure = new Error(`Failed to start mobilecli (${binary}): ${err.message}`);
   });
 
-  const wsUrl = `ws://localhost:${port}/ws`;
+  const wsUrl = `ws://${address}/ws`;
   const deadline = Date.now() + SERVER_START_TIMEOUT;
 
   while (Date.now() < deadline) {
@@ -93,8 +94,10 @@ export async function startMobilecliServer(opts?: {
   }
   proc.kill('SIGTERM');
   throw new Error(
-    `mobilecli server did not become ready within ${SERVER_START_TIMEOUT / 1000}s.\n` +
-      `Try starting it manually with: ${binary} server start`,
+    `mobilecli server did not become ready within ${SERVER_START_TIMEOUT / 1000}s at ${address}.\n\n` +
+      `Check whether another process is using port ${port}.\n` +
+      'If a previous mobilecli server is unresponsive, stop it and retry.\n\n' +
+      `Try starting it manually with:\n  ${binary} ${serverArgs.join(' ')}`,
   );
 }
 
