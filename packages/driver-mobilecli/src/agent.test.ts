@@ -294,8 +294,9 @@ test.describe('a command that finds the agent missing, again', () => {
 
   test('launching an app on a real device without the agent says how to install it', async () => {
     const mobilecli = createFakeMobilecli({ agentInstalled: false });
-    const { driver } = driverWhoseCommandsFail(mobilecli, 'real', AGENT_MISSING);
+    const { driver, commandsSent } = driverWhoseCommandsFail(mobilecli, 'real', AGENT_MISSING);
 
     await expect(driver.launchApp('com.example.app')).rejects.toThrow(/npx mobilewright install --device/);
+    expect(commandsSent()).toBe(1);
   });
 });
