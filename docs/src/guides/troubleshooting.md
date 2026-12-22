@@ -66,16 +66,24 @@ npx mobilewright doctor --category ios
 npx mobilewright doctor --json
 ```
 
-## Local mobilecli server times out
+## Local mobilecli server won't start
 
-If you see `mobilecli server did not become ready within 10s`, Mobilewright couldn't open a WebSocket connection to the local server. A previous server may still be listening on the port.
+Mobilewright retries for 10 seconds so a server starting at the same time has a chance to become ready. If you see `Port 12000 is already in use`, the new mobilecli process exited and the last readiness check still connected to a listener on that port. The listener didn't complete the WebSocket handshake.
 
-Check which process is listening. Replace `12000` with the port shown in the error if you use a custom port.
+Identify the listener using the port in the error. The default is `12000`.
 
 - macOS or Linux with `lsof` installed — `lsof -nP -iTCP:12000 -sTCP:LISTEN`
 - Windows PowerShell — `Get-NetTCPConnection -LocalPort 12000 -State Listen` shows the process ID in `OwningProcess`. Look it up in Task Manager.
 
-If you recognize an unresponsive mobilecli server from an earlier run, stop that server and retry. If the port is free, run the manual start command from the error to see mobilecli's startup output.
+Stop the Inspector with `Ctrl+C` in its terminal. On exit, Mobilewright stops the local server it started and leaves a server it connected to running.
+
+On macOS and Linux, `Ctrl+Z` suspends the Inspector and can leave its server holding the port. Run `jobs` in the original shell. If the Inspector is stopped, bring it back with `fg %1` (replace `1` with its job number), then press `Ctrl+C`.
+
+If you recognize a stale mobilecli process from an earlier run, use your system's process manager to stop that specific process and retry.
+
+If another application needs the port, leave it running and set the [driver's `url`](../test/configuration.md#driver) to an unused local port, for example `ws://localhost:12001/ws`.
+
+If you see `mobilecli server did not become ready within 10s`, run the manual start command from the error to see mobilecli's startup output.
 
 ## Debug logging
 
