@@ -40,6 +40,8 @@ const COPIED_FEEDBACK_MS = 1500
 
 const ERROR_TOAST_MS = 5000
 
+const SCREEN_UNREAD_ERROR = 'Fill skipped: could not read the screen'
+
 const GESTURE_NAMES = { tap: 'Tap', doubleTap: 'Double tap', longPress: 'Long press' }
 
 // The Inspector hides its detail pane on every refresh, which continuous refresh would do constantly,
@@ -131,11 +133,13 @@ class Recorder {
   #elements = []
   // The box typed into over a text field on the screenshot. While it is open: the field as last
   // seen on screen, what identifies it across captures, and a promise that settles once the tap
-  // that opened it is done and a capture from after it is shown (false if either failed).
+  // that opened it is done and a capture from after it is shown (false without the capture, null
+  // without the tap), and whether Enter was pressed before that.
   #inlineInput = document.getElementById('inline-fill')
   #inlineElement = null
   #inlineField = null
   #inlineReady = null
+  #isInlineSubmitted = false
   // The last recorded line when it is a tap on a text field: a fill of that field, coming right
   // after, replaces it, since fill() taps the field itself.
   #pendingTap = null
@@ -145,6 +149,8 @@ class Recorder {
   // Counts hand edits of the code, so a line the user may have changed is not rewritten.
   #editorRevision = 0
   #deviceId = null
+  // Counts device switches, so what was started on one device is not continued on another.
+  #deviceChanges = 0
   #viewTree
   #isRecording = true
   #clickMode = 'tap'
@@ -274,19 +280,30 @@ class Recorder {
     this.#inlineElement = el
     this.#inlineField = field
     this.#inlineReady = ready
+    this.#isInlineSubmitted = false
     this.#inlineInput.value = ''
     this.#inlineInput.hidden = false
     this.#positionInlineFill()
     this.#inlineInput.focus()
     const isReady = await ready
-    if (!isReady && this.#inlineReady === ready) {
-      this.#closeInlineFill()
+    if (isReady || this.#inlineReady !== ready) {
+      return
+    }
+    // Enter was pressed during the tap: its fill will not run, which a failed tap has already explained.
+    const isFillDropped = this.#isInlineSubmitted && isReady === false
+    this.#closeInlineFill()
+    if (isFillDropped) {
+      this.#showError(SCREEN_UNREAD_ERROR)
     }
   }
 
   async #submitInlineFill() {
     const ready = this.#inlineReady
+    if (ready === null) {
+      return
+    }
     const text = this.#inlineInput.value
+    this.#isInlineSubmitted = true
     const isReady = await ready
     // Closed meanwhile (the field left the screen, Escape, a click elsewhere), or opened for another field.
     if (!isReady || this.#inlineReady !== ready) {
@@ -303,6 +320,7 @@ class Recorder {
       return
     }
     this.#inlineReady = null
+    this.#isInlineSubmitted = false
     this.#inlineElement = null
     this.#inlineField = null
     this.#inlineInput.hidden = true
@@ -344,6 +362,7 @@ class Recorder {
       return
     }
     this.#deviceId = deviceId
+    this.#deviceChanges++
     this.#pendingTap = null
     this.#closeInlineFill()
     // A field picked on the previous device must not be filled on this one.
@@ -371,10 +390,10 @@ class Recorder {
 
   // Performs the gesture at the element's center, the same point the locator action hits when
   // the test runs; records it by locator when there is one, by coordinates otherwise.
-  // Resolves to whether the gesture was performed and, for a tap on a text field, the screen after it is shown.
+  // Resolves as #perform does, and to null when there is nothing to perform the gesture on.
   async #performGesture(gesture, el) {
     if (!el || !hasArea(el)) {
-      return false
+      return null
     }
     const center = centerOf(el.bounds)
     const code = hasRecordableLocator(el)
@@ -424,20 +443,22 @@ class Recorder {
     }
     // A tap just before may still be moving the field; wait for the screen after it.
     const previousAction = this.#lastAction
-    const deviceId = this.#deviceId
+    const deviceChanges = this.#deviceChanges
     const isScreenCurrent = await previousAction
     // Meanwhile the device was switched or another action started: this fill was aimed at a screen that is gone.
-    if (deviceId !== this.#deviceId || previousAction !== this.#lastAction) {
+    if (deviceChanges !== this.#deviceChanges || previousAction !== this.#lastAction) {
       this.#showError('Fill skipped: the screen changed before it could run')
       return
     }
-    if (!isScreenCurrent && !(await this.#inspector.refreshFromNow())) {
+    const isScreenRead = isScreenCurrent || await this.#inspector.refreshFromNow()
+    // Checked first: a tap started meanwhile is not this fill's to forget.
+    if (deviceChanges !== this.#deviceChanges || previousAction !== this.#lastAction) {
+      this.#showError('Fill skipped: the screen changed before it could run')
+      return
+    }
+    if (!isScreenRead) {
       this.#pendingTap = null
-      this.#showError('Fill skipped: could not read the screen')
-      return
-    }
-    if (deviceId !== this.#deviceId || previousAction !== this.#lastAction) {
-      this.#showError('Fill skipped: the screen changed before it could run')
+      this.#showError(SCREEN_UNREAD_ERROR)
       return
     }
     // The element was picked a while ago (popover or box open while typing): fill where the field
@@ -529,7 +550,7 @@ class Recorder {
     return Boolean(tap && fillsField) &&
       tap.actionNumber === actionNumber - 1 &&
       actionNumber === this.#actionsStarted &&
-      tap.deviceId === this.#deviceId &&
+      tap.deviceChanges === this.#deviceChanges &&
       tap.editorRevision === this.#editorRevision &&
       this.#lines.at(-1) === tap.line &&
       isSameField(tap.field, fillsField)
@@ -577,7 +598,8 @@ class Recorder {
   }
 
   // Runs an action on the device, records its code line, then refreshes the screenshot.
-  // Resolves to whether the action was performed and, with awaitFreshScreen, a capture taken after it is shown.
+  // Resolves to null when the action failed, otherwise to true, or with awaitFreshScreen to whether
+  // a capture taken after it is shown.
   // tapsField: the action is a tap on this text field. fillsField: it is a fill of this one.
   #perform(actionName, url, body, codeLine, options = {}) {
     const action = this.#runAction(actionName, url, body, codeLine, options)
@@ -587,6 +609,8 @@ class Recorder {
 
   async #runAction(actionName, url, body, codeLine, { tapsField = null, fillsField = null, awaitFreshScreen = false }) {
     const actionNumber = ++this.#actionsStarted
+    // The device may be switched while the request runs, even away and back.
+    const deviceChanges = this.#deviceChanges
     // Any action ends the chance to replace an earlier tap, except the fill that replaces it.
     const tap = this.#pendingTap
     this.#pendingTap = null
@@ -602,7 +626,7 @@ class Recorder {
       }
     } catch (err) {
       this.#showError(`${actionName} failed: ${err.message}`)
-      return false
+      return null
     }
     if (this.#isRecording) {
       // Checked now, not when the action started: the code may have changed while it ran.
@@ -610,8 +634,9 @@ class Recorder {
       if (!isReplaced) {
         this.#appendLine(codeLine)
       }
-      if (tapsField && actionNumber === this.#actionsStarted) {
-        this.#pendingTap = { actionNumber, line: codeLine, field: tapsField, deviceId: this.#deviceId, editorRevision: this.#editorRevision }
+      // A tap that finished after a device switch is recorded, but no fill on the new device replaces it.
+      if (tapsField && actionNumber === this.#actionsStarted && deviceChanges === this.#deviceChanges) {
+        this.#pendingTap = { actionNumber, line: codeLine, field: tapsField, deviceChanges, editorRevision: this.#editorRevision }
       }
     }
     if (awaitFreshScreen) {
