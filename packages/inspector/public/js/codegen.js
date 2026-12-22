@@ -184,9 +184,10 @@ class Recorder {
     })
     screenshotPane.onScreenTap((x, y) => {
       const el = screenshotPane.elementAt(x, y, CLICK_MODES[this.#clickMode].accepts)
-      // Show what was clicked in the view tree: the element acted on, or, for a click recorded
-      // by coordinates, whatever element is there.
-      this.#revealInTree(el ?? screenshotPane.elementAt(x, y, hasArea))
+      // Show what was clicked in the view tree: the element acted on, or, for a tap recorded by
+      // coordinates, whatever element is there. A click that does nothing selects nothing.
+      const isCoordinateTap = !el && this.#clickMode === 'tap'
+      this.#revealInTree(isCoordinateTap ? screenshotPane.elementAt(x, y, hasArea) : el)
       if (el && this.#clickMode === 'tap' && canFill(el)) {
         this.#tapThenOfferFill(el)
         return
@@ -390,8 +391,9 @@ class Recorder {
     if (!el || this.#treePane.hidden) {
       return
     }
-    this.#viewTree.selectElement(el)
+    // Details first: opening them shrinks the tree, and the row is scrolled into what is left.
     this.#showDetail(el)
+    this.#viewTree.selectElement(el)
   }
 
   #showDetail(el) {
