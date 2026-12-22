@@ -238,3 +238,64 @@ test.describe('a command that finds the agent missing', () => {
     expect(commandsSent()).toBe(1);
   });
 });
+
+test.describe('a command that finds the agent missing, again', () => {
+  const AGENT_MISSING = 'failed to start agent on device sim-1: agent is not installed, use \'mobilecli agent install --device sim-1\' to install it';
+
+  function driverWhoseCommandsFail(mobilecli: FakeMobilecli, type: DeviceType, message: string) {
+    const device = newDevice(type);
+    const driver = new MobilecliDriver({ mobilecliPath: mobilecli.path });
+    let commandsSent = 0;
+    (driver as any).session = {
+      deviceId: device.id,
+      deviceName: device.name,
+      platform: device.platform,
+      deviceType: device.type,
+      rpc: {
+        call: async () => {
+          commandsSent += 1;
+          throw new Error(message);
+        },
+        disconnect: async () => {},
+      },
+    };
+    return { driver, device, commandsSent: () => commandsSent };
+  }
+
+  test('tries to install the agent once, however many commands fail', async () => {
+    const mobilecli = createFakeMobilecli({ agentInstalled: false, installPutsAgentOnDevice: false });
+    const { driver } = driverWhoseCommandsFail(mobilecli, 'simulator', AGENT_MISSING);
+
+    await expect(driver.getForegroundApp()).rejects.toThrow(/agent install failed/);
+    await expect(driver.getForegroundApp()).rejects.toThrow(/agent install failed/);
+
+    expect(mobilecli.commandsRun().filter((command) => command === 'agent install')).toHaveLength(1);
+  });
+
+  test('looks at the device again even if the agent was seen there earlier', async () => {
+    const mobilecli = createFakeMobilecli({ agentInstalled: true });
+    const { driver, device } = driverWhoseCommandsFail(mobilecli, 'simulator', AGENT_MISSING);
+    ensureAgentInstalled(mobilecli.path, device);
+
+    await expect(driver.getForegroundApp()).rejects.toThrow(/agent is not installed/);
+
+    expect(mobilecli.commandsRun()).toEqual(['agent status', 'agent status']);
+  });
+
+  test('text about the agent that did not come from starting it is not acted on', async () => {
+    const mobilecli = createFakeMobilecli({ agentInstalled: false });
+    const { driver, commandsSent } = driverWhoseCommandsFail(mobilecli, 'simulator', 'evaluation failed: Error: agent is not installed');
+
+    await expect(driver.getForegroundApp()).rejects.toThrow('evaluation failed');
+
+    expect(mobilecli.commandsRun()).toEqual([]);
+    expect(commandsSent()).toBe(1);
+  });
+
+  test('launching an app on a real device without the agent says how to install it', async () => {
+    const mobilecli = createFakeMobilecli({ agentInstalled: false });
+    const { driver } = driverWhoseCommandsFail(mobilecli, 'real', AGENT_MISSING);
+
+    await expect(driver.launchApp('com.example.app')).rejects.toThrow(/npx mobilewright install --device/);
+  });
+});

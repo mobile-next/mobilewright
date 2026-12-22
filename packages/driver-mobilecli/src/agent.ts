@@ -25,7 +25,22 @@ interface MobilecliAgentStatusResponse {
  * Android has no agent to install.
  */
 export function isAgentMissingError(err: unknown): boolean {
-  return err instanceof Error && /agent is not installed/i.test(err.message);
+  // Both parts: mobilecli fails this way before it runs the command, so the command is safe to
+  // send again. "agent is not installed" alone could be text an app or a web page produced.
+  return err instanceof Error && /failed to start agent on device .*agent is not installed/is.test(err.message);
+}
+
+/** The agent is not on the device and could not be put there; the message says what to do. */
+export class AgentNotInstalledError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AgentNotInstalledError';
+  }
+}
+
+/** Forget that the agent was seen on a device, after mobilecli reported it missing there. */
+export function forgetVerifiedAgent(deviceId: string): void {
+  agentVerified.delete(deviceId);
 }
 
 /**
@@ -49,12 +64,12 @@ export function ensureAgentInstalled(binary: string, device: DeviceInfo): void {
     debug('agent install output: %s', installOutput.trim());
     const verifyResponse = readAgentStatus(binary, device.id);
     if (verifyResponse.status !== 'ok') {
-      throw new Error(`agent install failed on ${device.type} ${device.id}: ${verifyResponse.data?.message ?? 'unknown error'}`);
+      throw new AgentNotInstalledError(`agent install failed on ${device.type} ${device.id}: ${verifyResponse.data?.message ?? 'unknown error'}`);
     }
     agentVerified.add(device.id);
     return;
   }
-  throw new Error(`agent not installed, run \`npx mobilewright install --device ${device.id}\` to get started`);
+  throw new AgentNotInstalledError(`agent not installed, run \`npx mobilewright install --device ${device.id}\` to get started`);
 }
 
 /**
