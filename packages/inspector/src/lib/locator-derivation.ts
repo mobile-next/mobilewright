@@ -147,8 +147,10 @@ function preferUniqueRolesOverDuplicateTestIds(entries: ElementEntry[]): Element
       continue;
     }
     const role = roleLocatorOf(locators);
-    // A role without a name matches every element of that role, so it singles out nothing.
-    const hasUniqueRole = role !== undefined && role.name !== undefined && roleCounts.get(roleKey(role)) === 1;
+    // A text field without a name is located by its role alone, which matches every text field,
+    // named or not; counting role keys cannot tell that it is unique.
+    const isBareTextField = role?.value === 'textfield' && role.name === undefined;
+    const hasUniqueRole = role !== undefined && !isBareTextField && roleCounts.get(roleKey(role)) === 1;
     groupCanUseRoles.set(locator.value, (groupCanUseRoles.get(locator.value) ?? true) && hasUniqueRole);
   }
 

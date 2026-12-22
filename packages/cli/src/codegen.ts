@@ -1,6 +1,6 @@
 import type { ViewNode } from '@mobilewright/protocol';
 import type { LocatorStrategy } from '@mobilewright/core';
-import { ROLE_TYPE_MAP, bareTypeName } from '@mobilewright/core';
+import { ROLE_TYPE_MAP, bareTypeName, queryAll } from '@mobilewright/core';
 
 const ROLES_WITH_NAME = new Set(['button', 'textfield', 'switch', 'checkbox', 'radio', 'slider', 'tab', 'link']);
 
@@ -29,21 +29,34 @@ function roleOf(node: ViewNode): string | undefined {
 
 /**
  * The locator a test would use for this node, most specific first.
- * ponytail: uniqueness is not checked; the agent sees the snapshot and can refine.
+ * ponytail: uniqueness is not checked, except for text fields (see textFieldLocator); the agent
+ * sees the snapshot and can refine.
+ * `roots` is the tree the node is in, needed to tell apart text fields that share a locator.
  */
-export function locatorForNode(node: ViewNode): string {
+export function locatorForNode(node: ViewNode, roots: ViewNode[] = [node]): string {
   if (node.key) { return `screen.getByTestId(${q(node.key)})`; }
   if (node.identifier) { return `screen.getByTestId(${q(node.identifier)})`; }
   const role = roleOf(node);
   if (role && ROLES_WITH_NAME.has(role) && node.label) { return `screen.getByRole(${q(role)}, { name: ${q(node.label)} })`; }
   if (node.label) { return `screen.getByLabel(${q(node.label)})`; }
-  // What a text field contains changes when someone types in it, so it never locates the field.
-  if (role === 'textfield') {
-    return node.placeholder ? `screen.getByPlaceholder(${q(node.placeholder)})` : 'screen.getByRole(\'textfield\')';
-  }
+  if (role === 'textfield') { return textFieldLocator(node, roots); }
   if (node.text) { return `screen.getByText(${q(node.text)})`; }
   if (node.placeholder) { return `screen.getByPlaceholder(${q(node.placeholder)})`; }
   return `screen.getByType(${q(node.type)})`;
+}
+
+/**
+ * A text field without a test ID or label: by its placeholder, else by its role alone. What it
+ * contains changes when someone types in it, so that never locates it. Fields are then easily
+ * alike, so when several match, .nth() says which one this is.
+ */
+function textFieldLocator(node: ViewNode, roots: ViewNode[]): string {
+  const strategy: LocatorStrategy = node.placeholder
+    ? { kind: 'placeholder', value: node.placeholder }
+    : { kind: 'role', value: 'textfield' };
+  const code = node.placeholder ? `screen.getByPlaceholder(${q(node.placeholder)})` : 'screen.getByRole(\'textfield\')';
+  const matches = queryAll(roots, strategy);
+  return matches.length > 1 ? `${code}.nth(${matches.indexOf(node)})` : code;
 }
 
 function exactArg(exact: boolean | undefined): string {
