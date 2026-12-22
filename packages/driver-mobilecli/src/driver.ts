@@ -281,7 +281,13 @@ function listMobilecliDevices(binary: string): Promise<MobilecliDevicesResponse[
   }
   debug('listing devices');
   const listing = execFileAsync(binary, ['devices'], { encoding: 'utf8' })
-    .then(({ stdout }) => (JSON.parse(stdout) as MobilecliDevicesResponse).data.devices)
+    .then(({ stdout, stderr }) => {
+      // Warnings mobilecli prints next to a valid listing still reach the terminal.
+      if (stderr) {
+        process.stderr.write(stderr);
+      }
+      return (JSON.parse(stdout) as MobilecliDevicesResponse).data.devices;
+    })
     .finally(() => deviceListingsInFlight.delete(binary));
   deviceListingsInFlight.set(binary, listing);
   return listing;
