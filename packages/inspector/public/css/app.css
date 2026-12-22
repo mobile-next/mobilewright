@@ -428,6 +428,8 @@ main {
 .badge-testId { background: var(--c-badge-testid-bg); color: var(--c-badge-testid); }
 .badge-role   { background: var(--c-badge-role-bg);   color: var(--c-badge-role); }
 .badge-label  { background: var(--c-badge-label-bg);  color: var(--c-badge-label); }
+/* A placeholder is a kind of label: same colors. */
+.badge-placeholder { background: var(--c-badge-label-bg); color: var(--c-badge-label); }
 .badge-text   { background: var(--c-badge-text-bg);   color: var(--c-badge-text); }
 .badge-none   { background: var(--c-badge-none-bg);   color: var(--c-badge-none); }
 

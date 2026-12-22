@@ -37,6 +37,10 @@ export function locatorForNode(node: ViewNode): string {
   const role = roleOf(node);
   if (role && ROLES_WITH_NAME.has(role) && node.label) { return `screen.getByRole(${q(role)}, { name: ${q(node.label)} })`; }
   if (node.label) { return `screen.getByLabel(${q(node.label)})`; }
+  // What a text field contains changes when someone types in it, so it never locates the field.
+  if (role === 'textfield') {
+    return node.placeholder ? `screen.getByPlaceholder(${q(node.placeholder)})` : 'screen.getByRole(\'textfield\')';
+  }
   if (node.text) { return `screen.getByText(${q(node.text)})`; }
   if (node.placeholder) { return `screen.getByPlaceholder(${q(node.placeholder)})`; }
   return `screen.getByType(${q(node.type)})`;
