@@ -43,7 +43,7 @@ test.describe('launch()', () => {
     return { driver, connections };
   }
 
-  test('tells the driver the type of the device it found', async () => {
+  test('tells the driver the type and name of the device it found', async () => {
     const { driver, connections } = driverWithOneSimulator();
 
     await ios.launch({ driver, deviceId: 'sim-1' });
@@ -51,5 +51,6 @@ test.describe('launch()', () => {
     expect(connections).toHaveLength(1);
     expect(connections[0].deviceId).toBe('sim-1');
     expect(connections[0].deviceType).toBe('simulator');
+    expect(connections[0].deviceName).toBe('iPhone');
   });
 });
