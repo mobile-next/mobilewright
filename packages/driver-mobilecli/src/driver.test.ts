@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { MobilecliDriver } from './driver.js';
@@ -621,5 +621,79 @@ test.describe('keyboard RPC calls', () => {
     await driver.hideKeyboard();
 
     expect(timeouts).toEqual([60_000]);
+  });
+});
+
+// listDevices() shells out to `mobilecli devices`, which takes over a second with a real device
+// attached. The Inspector polls it while it serves screenshots from the same process.
+test.describe('listDevices()', () => {
+  test.skip(process.platform === 'win32', 'the fake mobilecli is a shell script');
+
+  const SLOW_RUN_SECONDS = 0.3;
+
+  // A stand-in for the mobilecli binary: slow, counts its runs, reports one iOS and one Android device.
+  function slowFakeMobilecli(): { binary: string; runCount: () => number } {
+    const dir = mkdtempSync(join(tmpDir, 'mobilecli-fake-'));
+    const binary = join(dir, 'mobilecli');
+    const runsFile = join(dir, 'runs');
+    const devices = [
+      { id: 'sim-1', name: 'iPhone', platform: 'ios', type: 'simulator', state: 'online' },
+      { id: 'emu-1', name: 'Pixel', platform: 'android', type: 'emulator', state: 'online' },
+    ];
+    writeFileSync(binary, [
+      '#!/bin/sh',
+      `echo run >> '${runsFile}'`,
+      `sleep ${SLOW_RUN_SECONDS}`,
+      `echo '${JSON.stringify({ status: 'ok', data: { devices } })}'`,
+      '',
+    ].join('\n'), { mode: 0o755 });
+    const runCount = () => (existsSync(runsFile) ? readFileSync(runsFile, 'utf8').trim().split('\n').length : 0);
+    return { binary, runCount };
+  }
+
+  test('lets other work run while mobilecli is running', async () => {
+    const { binary } = slowFakeMobilecli();
+    let timersFired = 0;
+    const timer = setInterval(() => { timersFired++; }, 10);
+
+    const devices = await new MobilecliDriver({ mobilecliPath: binary }).listDevices();
+    clearInterval(timer);
+
+    expect(devices.map((d) => d.id)).toEqual(['sim-1', 'emu-1']);
+    expect(timersFired).toBeGreaterThan(0);
+  });
+
+  test('listing both platforms at once runs mobilecli once', async () => {
+    const { binary, runCount } = slowFakeMobilecli();
+
+    const [iosDevices, androidDevices] = await Promise.all([
+      new MobilecliDriver({ mobilecliPath: binary }).listDevices({ platform: 'ios' }),
+      new MobilecliDriver({ mobilecliPath: binary }).listDevices({ platform: 'android' }),
+    ]);
+
+    expect(iosDevices.map((d) => d.id)).toEqual(['sim-1']);
+    expect(androidDevices.map((d) => d.id)).toEqual(['emu-1']);
+    expect(runCount()).toBe(1);
+  });
+
+  test('a later listing runs mobilecli again', async () => {
+    const { binary, runCount } = slowFakeMobilecli();
+    const driver = new MobilecliDriver({ mobilecliPath: binary });
+
+    await driver.listDevices();
+    await driver.listDevices();
+
+    expect(runCount()).toBe(2);
+  });
+
+  test('reports a failing mobilecli to every caller waiting on it', async () => {
+    const dir = mkdtempSync(join(tmpDir, 'mobilecli-fake-'));
+    const binary = join(dir, 'mobilecli');
+    writeFileSync(binary, '#!/bin/sh\nsleep 0.1\nexit 3\n', { mode: 0o755 });
+    const driver = new MobilecliDriver({ mobilecliPath: binary });
+
+    const results = await Promise.allSettled([driver.listDevices(), driver.listDevices()]);
+
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'rejected']);
   });
 });

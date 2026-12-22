@@ -1,5 +1,6 @@
 import createDebug from 'debug';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { existsSync, openSync, readSync, closeSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type {
@@ -261,6 +262,29 @@ class MobilecliWebViewSession implements WebViewSession {
   async close(): Promise<void> {
     // mobilecli has no webview-close RPC; webviews are owned by the host app.
   }
+}
+
+const execFileAsync = promisify(execFile);
+
+// `mobilecli devices` runs in flight, by binary path.
+const deviceListingsInFlight = new Map<string, Promise<MobilecliDevicesResponse['data']['devices']>>();
+
+/**
+ * Run `mobilecli devices` without blocking the event loop: it takes over a second, and the
+ * Inspector polls it from the process that serves its screenshots. Callers asking while a run
+ * is in flight share it, so listing iOS and Android at once is one run, not two.
+ */
+function listMobilecliDevices(binary: string): Promise<MobilecliDevicesResponse['data']['devices']> {
+  const inFlight = deviceListingsInFlight.get(binary);
+  if (inFlight) {
+    return inFlight;
+  }
+  debug('listing devices');
+  const listing = execFileAsync(binary, ['devices'], { encoding: 'utf8' })
+    .then(({ stdout }) => (JSON.parse(stdout) as MobilecliDevicesResponse).data.devices)
+    .finally(() => deviceListingsInFlight.delete(binary));
+  deviceListingsInFlight.set(binary, listing);
+  return listing;
 }
 
 export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
@@ -699,10 +723,7 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   async listDevices(opts?: ListDevicesOptions): Promise<DeviceInfo[]> {
     const binary = resolveMobilecliBinary(this.mobilecliPath);
-    debug('listing devices');
-    const output = execFileSync(binary, ['devices'], { encoding: 'utf8' });
-    const response = JSON.parse(output) as MobilecliDevicesResponse;
-    let devices = response.data.devices;
+    let devices = await listMobilecliDevices(binary);
 
     if (opts?.platform) {
       devices = devices.filter((d) => d.platform === opts.platform);
