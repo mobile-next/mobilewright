@@ -28,3 +28,19 @@ function lastIndexOrNull(source, bodyEnd) {
   const index = source.lastIndexOf(bodyEnd)
   return index === -1 ? null : index
 }
+
+// Swaps the last recorded line for another, e.g. a fill for the tap that only focused the field.
+// Only when expectedLine is, untouched, the whole line right above the one that closes the body;
+// null otherwise, so a hand-edited or moved line is never rewritten.
+export function replaceLastBodyLine(source, bodyEnd, expectedLine, replacementLine) {
+  const end = bodyEndLineStart(source, bodyEnd)
+  if (end === null) {
+    return null
+  }
+  const lineStart = end - expectedLine.length - 1
+  const isWholeLine = lineStart === 0 || source[lineStart - 1] === '\n'
+  if (lineStart < 0 || !isWholeLine || source.slice(lineStart, end) !== expectedLine + '\n') {
+    return null
+  }
+  return source.slice(0, lineStart) + replacementLine + '\n' + source.slice(end)
+}

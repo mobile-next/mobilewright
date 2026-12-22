@@ -1,6 +1,7 @@
 import { DetailPane, Inspector, ScreenshotPane, applyTheme, escQ, locatorCode, makeResizable } from './app.js'
 import { ViewTreePane } from './view-tree.js'
-import { insertBeforeBodyEnd } from './codegen-source.js'
+import { insertBeforeBodyEnd, replaceLastBodyLine } from './codegen-source.js'
+import { fieldOf, findSameField, isSameField } from './codegen-field.js'
 
 // What the generated code runs under: the @mobilewright/test runner, or a plain script using the library.
 // Recorded lines are the same for both, since each exposes `device` and `screen`; only the wrapper differs.
@@ -71,7 +72,7 @@ function textOf(el) {
 }
 
 function canFill(el) {
-  return el.isEditable && hasArea(el) && hasRecordableLocator(el)
+  return el.isEditable && el.isEnabled !== false && hasArea(el) && hasRecordableLocator(el)
 }
 
 function hasArea(el) {
@@ -125,6 +126,25 @@ class Recorder {
   #detailElement = null
   // The element Fill was clicked for; kept apart since a refresh can change the detail element meanwhile.
   #fillElement = null
+  #screenshotPane
+  // The elements on screen as of the latest capture.
+  #elements = []
+  // The box typed into over a text field on the screenshot. While it is open: the field as last
+  // seen on screen, what identifies it across captures, and a promise that settles once the tap
+  // that opened it is done and a capture from after it is shown (false if either failed).
+  #inlineInput = document.getElementById('inline-fill')
+  #inlineElement = null
+  #inlineField = null
+  #inlineReady = null
+  // The last recorded line when it is a tap on a text field: a fill of that field, coming right
+  // after, replaces it, since fill() taps the field itself.
+  #pendingTap = null
+  #actionsStarted = 0
+  // Settles when the latest action is done and the screen was refreshed after it.
+  #lastAction = Promise.resolve(true)
+  // Counts hand edits of the code, so a line the user may have changed is not rewritten.
+  #editorRevision = 0
+  #deviceId = null
   #viewTree
   #isRecording = true
   #clickMode = 'tap'
@@ -139,6 +159,7 @@ class Recorder {
     const screenshotPane = new ScreenshotPane({ showAllHighlights: false })
     const viewTree = new ViewTreePane(document.getElementById('view-tree'))
     this.#viewTree = viewTree
+    this.#screenshotPane = screenshotPane
     this.#inspector = new Inspector({
       screenshotPane,
       elementsPane: viewTree,
@@ -146,7 +167,9 @@ class Recorder {
       onActiveDeviceChange: device => {
         this.#enableDeviceControlsFor(device)
         this.#setPlatform(device?.platform ?? this.#platform)
+        this.#setDeviceId(device?.id ?? null)
       },
+      onElementsChange: elements => this.#followElements(elements),
       continuousRefresh: true,
     })
     this.#targetSelect.value = this.#target
@@ -167,6 +190,10 @@ class Recorder {
         return
       }
       const el = screenshotPane.elementAt(x, y, CLICK_MODES[this.#clickMode].accepts)
+      if (el && this.#clickMode === 'tap' && canFill(el)) {
+        this.#tapThenOfferFill(el)
+        return
+      }
       if (el) {
         this.#clickElement(el)
         return
@@ -220,6 +247,112 @@ class Recorder {
     this.#fillBtn.addEventListener('click', () => {
       this.#fillElement = this.#detailElement
     })
+    this.#editor.addEventListener('input', () => {
+      this.#editorRevision++
+    })
+    screenshotPane.onLayoutChange(() => this.#positionInlineFill())
+    this.#inlineInput.addEventListener('keydown', e => {
+      // Enter that only confirms an IME composition is not a submit.
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault()
+        this.#submitInlineFill()
+      } else if (e.key === 'Escape') {
+        this.#closeInlineFill()
+      }
+    })
+    this.#inlineInput.addEventListener('blur', () => {
+      // Switching to another window blurs the box too; it gets focus back on return, so keep it.
+      if (document.hasFocus()) {
+        this.#closeInlineFill()
+      }
+    })
+  }
+
+  // A click on a text field: tap it, as any other element, and open a box over it to type into.
+  // The box opens at once, so nothing typed during the tap is lost; Enter waits for the tap.
+  async #tapThenOfferFill(el) {
+    const field = fieldOf(el, locatorCode)
+    const ready = this.#performGesture('tap', el)
+    this.#inlineElement = el
+    this.#inlineField = field
+    this.#inlineReady = ready
+    this.#inlineInput.value = ''
+    this.#inlineInput.hidden = false
+    this.#positionInlineFill()
+    this.#inlineInput.focus()
+    const isReady = await ready
+    if (!isReady && this.#inlineReady === ready) {
+      this.#closeInlineFill()
+    }
+  }
+
+  async #submitInlineFill() {
+    const ready = this.#inlineReady
+    const text = this.#inlineInput.value
+    const isReady = await ready
+    // Closed meanwhile (the field left the screen, Escape, a click elsewhere), or opened for another field.
+    if (!isReady || this.#inlineReady !== ready) {
+      return
+    }
+    const el = this.#inlineElement
+    this.#closeInlineFill()
+    await this.#fill(el, text)
+  }
+
+  // Closing never undoes the tap: the field stays focused on the device and the tap stays recorded.
+  #closeInlineFill() {
+    if (this.#inlineReady === null) {
+      return
+    }
+    this.#inlineReady = null
+    this.#inlineElement = null
+    this.#inlineField = null
+    this.#inlineInput.hidden = true
+  }
+
+  #positionInlineFill() {
+    if (!this.#inlineElement) {
+      return
+    }
+    const box = this.#screenshotPane.containerBoxOf(this.#inlineElement.bounds)
+    if (!box) {
+      this.#closeInlineFill()
+      return
+    }
+    for (const side of ['left', 'top', 'width', 'height']) {
+      this.#inlineInput.style[side] = `${box[side]}px`
+    }
+  }
+
+  // Every new capture: keep the open box on its field, which the keyboard may have moved,
+  // and close it once the field cannot be found again.
+  #followElements(elements) {
+    this.#elements = elements
+    if (!this.#inlineField) {
+      return
+    }
+    const el = findSameField(this.#inlineField, elements, locatorCode)
+    if (!el) {
+      this.#pendingTap = null
+      this.#closeInlineFill()
+      return
+    }
+    this.#inlineElement = el
+    this.#positionInlineFill()
+  }
+
+  #setDeviceId(deviceId) {
+    if (deviceId === this.#deviceId) {
+      return
+    }
+    this.#deviceId = deviceId
+    this.#pendingTap = null
+    this.#closeInlineFill()
+    // A field picked on the previous device must not be filled on this one.
+    this.#fillElement = null
+    if (this.#fillForm.matches(':popover-open')) {
+      this.#fillForm.hidePopover()
+    }
   }
 
   // Same outcome whether the element was clicked on the screenshot or in the view tree.
@@ -240,15 +373,18 @@ class Recorder {
 
   // Performs the gesture at the element's center, the same point the locator action hits when
   // the test runs; records it by locator when there is one, by coordinates otherwise.
-  #performGesture(gesture, el) {
+  // Resolves to whether the gesture was performed and, for a tap on a text field, the screen after it is shown.
+  async #performGesture(gesture, el) {
     if (!el || !hasArea(el)) {
-      return
+      return false
     }
     const center = centerOf(el.bounds)
     const code = hasRecordableLocator(el)
       ? `await screen.${locatorCode(el)}.${gesture}();`
       : `await screen.${gesture}(${center.x}, ${center.y});`
-    this.#perform(GESTURE_NAMES[gesture], '/api/tap', { ...center, gesture }, code)
+    const tapsField = gesture === 'tap' && canFill(el) ? fieldOf(el, locatorCode) : null
+    // A fill may follow and needs the field's place after the tap, which the keyboard can change.
+    return this.#perform(GESTURE_NAMES[gesture], '/api/tap', { ...center, gesture }, code, { tapsField, awaitFreshScreen: tapsField !== null })
   }
 
   // Shift-click: select the element in the view tree and show its details, without touching the device.
@@ -287,8 +423,35 @@ class Recorder {
     if (!el || !canFill(el)) {
       return
     }
-    const code = `await screen.${locatorCode(el)}.fill('${escQ(text)}');`
-    await this.#perform('Fill', '/api/fill', { ...centerOf(el.bounds), text }, code)
+    // A tap just before may still be moving the field; wait for the screen after it.
+    const previousAction = this.#lastAction
+    const deviceId = this.#deviceId
+    const isScreenCurrent = await previousAction
+    // Meanwhile the device was switched or another action started: this fill was aimed at a screen that is gone.
+    if (deviceId !== this.#deviceId || previousAction !== this.#lastAction) {
+      this.#showError('Fill skipped: the screen changed before it could run')
+      return
+    }
+    if (!isScreenCurrent && !(await this.#inspector.refreshFromNow())) {
+      this.#pendingTap = null
+      this.#showError('Fill skipped: could not read the screen')
+      return
+    }
+    if (deviceId !== this.#deviceId || previousAction !== this.#lastAction) {
+      this.#showError('Fill skipped: the screen changed before it could run')
+      return
+    }
+    // The element was picked a while ago (popover or box open while typing): fill where the field
+    // is now, and not at all if it cannot be found on the current screen.
+    const field = fieldOf(el, locatorCode)
+    const current = findSameField(field, this.#elements, locatorCode)
+    if (!current) {
+      this.#pendingTap = null
+      this.#showError('Fill skipped: the text field is no longer on screen')
+      return
+    }
+    const code = `await screen.${locatorCode(current)}.fill('${escQ(text)}');`
+    await this.#perform('Fill', '/api/fill', { ...centerOf(current.bounds), text }, code, { fillsField: field })
   }
 
   async #setGeolocation(geolocation, codeLine) {
@@ -343,8 +506,34 @@ class Recorder {
   // Inserted into the editor rather than re-rendered, so edits made by hand are kept.
   #appendLine(codeLine) {
     const { bodyEnd, indent } = TARGETS[this.#target]
+    this.#pendingTap = null
     this.#lines.push(codeLine)
     this.#editor.value = insertBeforeBodyEnd(this.#editor.value, bodyEnd, `${indent}${codeLine}`)
+  }
+
+  // Records a fill in place of the tap that focused its field. False, with nothing changed,
+  // when the tap is no longer the untouched last line of the body.
+  #replaceTapLine(tapLine, fillLine) {
+    const { bodyEnd, indent } = TARGETS[this.#target]
+    const source = replaceLastBodyLine(this.#editor.value, bodyEnd, `${indent}${tapLine}`, `${indent}${fillLine}`)
+    if (source === null) {
+      return false
+    }
+    this.#lines[this.#lines.length - 1] = fillLine
+    this.#editor.value = source
+    return true
+  }
+
+  // Whether a fill, numbered as an action, comes right after `tap` on the same field with nothing
+  // changed in between and no action started since (a newer tap would record an identical line).
+  #isFillOfTappedField(tap, fillsField, actionNumber) {
+    return Boolean(tap && fillsField) &&
+      tap.actionNumber === actionNumber - 1 &&
+      actionNumber === this.#actionsStarted &&
+      tap.deviceId === this.#deviceId &&
+      tap.editorRevision === this.#editorRevision &&
+      this.#lines.at(-1) === tap.line &&
+      isSameField(tap.field, fillsField)
   }
 
   // Rebuilds the whole source from the recorded lines; edits made by hand are lost.
@@ -374,6 +563,7 @@ class Recorder {
   }
 
   #setRecording(isRecording) {
+    this.#pendingTap = null
     this.#isRecording = isRecording
     this.#recordBtn.setAttribute('aria-pressed', String(isRecording))
     this.#recordBtn.title = isRecording ? 'Stop recording' : 'Start recording'
@@ -388,7 +578,19 @@ class Recorder {
   }
 
   // Runs an action on the device, records its code line, then refreshes the screenshot.
-  async #perform(actionName, url, body, codeLine) {
+  // Resolves to whether the action was performed and, with awaitFreshScreen, a capture taken after it is shown.
+  // tapsField: the action is a tap on this text field. fillsField: it is a fill of this one.
+  #perform(actionName, url, body, codeLine, options = {}) {
+    const action = this.#runAction(actionName, url, body, codeLine, options)
+    this.#lastAction = action
+    return action
+  }
+
+  async #runAction(actionName, url, body, codeLine, { tapsField = null, fillsField = null, awaitFreshScreen = false }) {
+    const actionNumber = ++this.#actionsStarted
+    // Any action ends the chance to replace an earlier tap, except the fill that replaces it.
+    const tap = this.#pendingTap
+    this.#pendingTap = null
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -401,12 +603,23 @@ class Recorder {
       }
     } catch (err) {
       this.#showError(`${actionName} failed: ${err.message}`)
-      return
+      return false
     }
     if (this.#isRecording) {
-      this.#appendLine(codeLine)
+      // Checked now, not when the action started: the code may have changed while it ran.
+      const isReplaced = this.#isFillOfTappedField(tap, fillsField, actionNumber) && this.#replaceTapLine(tap.line, codeLine)
+      if (!isReplaced) {
+        this.#appendLine(codeLine)
+      }
+      if (tapsField && actionNumber === this.#actionsStarted) {
+        this.#pendingTap = { actionNumber, line: codeLine, field: tapsField, deviceId: this.#deviceId, editorRevision: this.#editorRevision }
+      }
+    }
+    if (awaitFreshScreen) {
+      return this.#inspector.refreshFromNow()
     }
     await this.#inspector.refresh()
+    return true
   }
 }
 
