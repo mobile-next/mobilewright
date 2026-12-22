@@ -179,17 +179,14 @@ class Recorder {
     for (const btn of this.#assertButtons) {
       btn.addEventListener('click', () => this.#setClickMode(this.#clickMode === btn.dataset.mode ? 'tap' : btn.dataset.mode))
     }
-    // Shift targets any element, since Shift-click only finds it in the view tree.
-    const acceptsFor = isShift => isShift ? hasArea : CLICK_MODES[this.#clickMode].accepts
-    screenshotPane.onScreenHover((x, y, isShift) => {
-      screenshotPane.showHoverBox(x === null ? null : screenshotPane.elementAt(x, y, acceptsFor(isShift)))
+    screenshotPane.onScreenHover((x, y) => {
+      screenshotPane.showHoverBox(x === null ? null : screenshotPane.elementAt(x, y, CLICK_MODES[this.#clickMode].accepts))
     })
-    screenshotPane.onScreenTap((x, y, isShift) => {
-      if (isShift) {
-        this.#revealInTree(screenshotPane.elementAt(x, y, hasArea))
-        return
-      }
+    screenshotPane.onScreenTap((x, y) => {
       const el = screenshotPane.elementAt(x, y, CLICK_MODES[this.#clickMode].accepts)
+      // Show what was clicked in the view tree: the element acted on, or, for a click recorded
+      // by coordinates, whatever element is there.
+      this.#revealInTree(el ?? screenshotPane.elementAt(x, y, hasArea))
       if (el && this.#clickMode === 'tap' && canFill(el)) {
         this.#tapThenOfferFill(el)
         return
@@ -387,12 +384,12 @@ class Recorder {
     return this.#perform(GESTURE_NAMES[gesture], '/api/tap', { ...center, gesture }, code, { tapsField, awaitFreshScreen: tapsField !== null })
   }
 
-  // Shift-click: select the element in the view tree and show its details, without touching the device.
+  // Select the element in the view tree and show its details. Only while the tree is open:
+  // a click is first of all an action on the device, and must not reopen a tree the user closed.
   #revealInTree(el) {
-    if (!el) {
+    if (!el || this.#treePane.hidden) {
       return
     }
-    this.#setTreeOpen(true)
     this.#viewTree.selectElement(el)
     this.#showDetail(el)
   }
