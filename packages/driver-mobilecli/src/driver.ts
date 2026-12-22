@@ -85,6 +85,7 @@ interface MobilecliAppEntry {
   bundleId?: string;
   appName?: string;
   version?: string;
+  activity?: string;
 }
 
 interface MobilecliDeviceInfoResponse {
@@ -642,6 +643,7 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
       bundleId: result.bundleId ?? result.packageName ?? '',
       name: result.appName,
       version: result.version,
+      activity: result.activity || undefined,
     };
   }
 

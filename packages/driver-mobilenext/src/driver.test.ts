@@ -35,6 +35,24 @@ test('explicit apiKey overrides MOBILENEXT_API_KEY', () => {
   });
 });
 
+test('getForegroundApp() reports the focused activity along with the app', async () => {
+  const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
+  (driver as any).session = {
+    deviceId: 'cloud-device',
+    platform: 'android',
+    rpc: {
+      call: async () => ({ packageName: 'com.android.settings', appName: 'Settings', version: '15', activity: '.Settings' }),
+      disconnect: async () => {},
+    },
+  };
+  await expect(driver.getForegroundApp()).resolves.toEqual({
+    bundleId: 'com.android.settings',
+    name: 'Settings',
+    version: '15',
+    activity: '.Settings',
+  });
+});
+
 // Cloud devices run the same mobilecli agent, whose tap/longpress params are
 // Go ints — fractional coordinates are rejected. tap() rounds; the other
 // pointer actions must too.

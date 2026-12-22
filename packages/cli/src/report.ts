@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import type { AppInfo } from '@mobilewright/protocol';
 
 export const WORKSPACE_DIR = '.mobilewright-cli';
 
@@ -30,6 +31,21 @@ export function writeSnapshotFile(text: string): string {
 
 export function videoPath(): string {
   return join(WORKSPACE_DIR, `video-${timestamp()}.mp4`);
+}
+
+/** One line per known fact about the foreground app; name, version and activity are optional. */
+export function formatForegroundApp(app: AppInfo): string {
+  const lines = [`App: ${app.bundleId || 'unknown'}`];
+  if (app.name) {
+    lines.push(`Name: ${app.name}`);
+  }
+  if (app.version) {
+    lines.push(`Version: ${app.version}`);
+  }
+  if (app.activity) {
+    lines.push(`Activity: ${app.activity}`);
+  }
+  return lines.join('\n');
 }
 
 /** Playwright-CLI-style sections: code, result, device, snapshot. */
