@@ -23,8 +23,11 @@ async function unusedPort(): Promise<number> {
   return port;
 }
 
-for (const phase of ['startup', 'shutdown']) {
-  test(`exiting during server ${phase} does not leave a mobilecli child running`, async () => {
+for (const phase of ['startup', 'shutdown', 'SIGINT', 'SIGTERM']) {
+  const signal = phase === 'SIGINT' || phase === 'SIGTERM' ? phase : null;
+  const action = signal ? `sending ${signal} only to the parent` : `exiting during server ${phase}`;
+  test(`${action} does not leave a mobilecli child running`, async () => {
+    test.skip(process.platform === 'win32' && !!signal, 'Requires POSIX signal delivery');
     const port = await unusedPort();
     // A connection to the test tracks the child even after its parent exits.
     const monitor = createTcpServer();
@@ -42,31 +45,37 @@ for (const phase of ['startup', 'shutdown']) {
       }
     `);
 
-    // The Inspector can exit while waiting for readiness or for SIGTERM to work.
+    // Exercise the Inspector's own shutdown handler where signals are supported.
+    const shutdownEvent = phase === 'shutdown' && process.platform !== 'win32' ? 'SIGTERM' : 'message';
     const owner = spawn(process.execPath, ['--input-type=module', '-e', `
       import { startMobilecliServer } from '@mobilewright/driver-mobilecli';
       process.chdir(${JSON.stringify(dir)});
-      const startup = startMobilecliServer({ binaryPath: process.execPath, port: ${port} });
-      process.once('message', async () => {
+      process.once('${shutdownEvent}', async () => {
         if (${phase === 'shutdown'}) {
           const handle = await startup;
           void handle.kill();
         }
         process.exit(0);
       });
+      const startup = startMobilecliServer({ binaryPath: process.execPath, port: ${port} });
     `], { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
     let connection: Socket | undefined;
     try {
       const [socket] = await once(monitor, 'connection', { signal: AbortSignal.timeout(5_000) });
       connection = socket;
-      const exited = once(owner, 'exit');
-      owner.send('shutdown');
-      const [code] = await exited;
-      expect(code).toBe(0);
+      const exited = once(owner, 'exit', { signal: AbortSignal.timeout(5_000) });
+      if (signal || shutdownEvent === 'SIGTERM') {
+        owner.kill(signal ?? 'SIGTERM');
+      } else {
+        owner.send('shutdown');
+      }
+      const [code, exitSignal] = await exited;
+      expect(exitSignal).toBe(signal);
+      expect(code).toBe(signal ? null : 0);
       await expect.poll(() => socket.destroyed, { timeout: 2_000 }).toBe(true);
     } finally {
       connection?.destroy();
-      owner.kill();
+      owner.kill('SIGKILL');
       await monitor[Symbol.asyncDispose]();
       rmSync(dir, { recursive: true, force: true });
     }

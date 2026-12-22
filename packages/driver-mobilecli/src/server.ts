@@ -32,11 +32,23 @@ export interface ServerHandle {
 // The Inspector can exit before startup returns a handle or before the
 // SIGTERM grace period elapses. Only synchronous cleanup can run at exit.
 const ownedServers = new Set<ChildProcess>();
+const terminationSignals: NodeJS.Signals[] = process.platform === 'win32' ? [] : ['SIGINT', 'SIGTERM'];
 
 function killServersOnExit(): void {
   for (const proc of ownedServers) {
     proc.kill('SIGKILL');
   }
+}
+
+function onTerminationSignal(signal: NodeJS.Signals): void {
+  // Let the Inspector, Playwright or the caller handle graceful shutdown.
+  if (process.listenerCount(signal) !== 1) {
+    return;
+  }
+  // Default signal termination skips 'exit'. Clean up and restore that signal's exit status.
+  process.off(signal, onTerminationSignal);
+  killServersOnExit();
+  process.kill(process.pid, signal);
 }
 
 export async function startMobilecliServer(opts?: {
@@ -63,12 +75,19 @@ export async function startMobilecliServer(opts?: {
   if (proc.pid !== undefined) {
     if (ownedServers.size === 0) {
       process.once('exit', killServersOnExit);
+      for (const signal of terminationSignals) {
+        // Check for other listeners before a once-only handler removes itself.
+        process.prependListener(signal, onTerminationSignal);
+      }
     }
     ownedServers.add(proc);
     proc.once('exit', () => {
       ownedServers.delete(proc);
       if (ownedServers.size === 0) {
         process.off('exit', killServersOnExit);
+        for (const signal of terminationSignals) {
+          process.off(signal, onTerminationSignal);
+        }
       }
     });
   }
