@@ -135,6 +135,8 @@ function createLauncher(platform: Platform): PlatformLauncher {
       const device = await connectDevice({
         platform,
         deviceId: found.id,
+        // Known from the listing above; without it the driver lists devices again to learn it.
+        deviceType: found.type,
         driver,
         timeout: opts.timeout,
         actionTimeout: opts.actionTimeout,

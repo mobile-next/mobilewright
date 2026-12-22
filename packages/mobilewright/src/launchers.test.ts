@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test';
-import { terminateAppIfRunning } from './launchers.js';
+import type { ConnectionConfig, DeviceInfo, MobilewrightDriver } from '@mobilewright/protocol';
+import { ios, terminateAppIfRunning } from './launchers.js';
 
 function createDeviceWhoseTerminateFails(message: string) {
   return {
@@ -23,5 +24,32 @@ test.describe('terminateAppIfRunning', () => {
   test('rethrows connection failures', async () => {
     const device = createDeviceWhoseTerminateFails('WebSocket is not connected');
     await expect(terminateAppIfRunning(device, 'com.example')).rejects.toThrow('WebSocket is not connected');
+  });
+});
+
+// Listing devices shells out to mobilecli and takes over a second. launch() already lists them
+// to find its device, so the driver must not have to list them again to learn the device type.
+test.describe('launch()', () => {
+  function driverWithOneSimulator() {
+    const simulator: DeviceInfo = { id: 'sim-1', name: 'iPhone', platform: 'ios', type: 'simulator', state: 'online' };
+    const connections: ConnectionConfig[] = [];
+    const driver = {
+      listDevices: async () => [simulator],
+      connect: async (config: ConnectionConfig) => {
+        connections.push(config);
+        return { deviceId: simulator.id, platform: simulator.platform };
+      },
+    } as unknown as MobilewrightDriver;
+    return { driver, connections };
+  }
+
+  test('tells the driver the type of the device it found', async () => {
+    const { driver, connections } = driverWithOneSimulator();
+
+    await ios.launch({ driver, deviceId: 'sim-1' });
+
+    expect(connections).toHaveLength(1);
+    expect(connections[0].deviceId).toBe('sim-1');
+    expect(connections[0].deviceType).toBe('simulator');
   });
 });
