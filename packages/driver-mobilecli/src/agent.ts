@@ -5,9 +5,8 @@ import type { DeviceInfo } from '@mobilewright/protocol';
 const debug = createDebug('mw:driver-mobilecli');
 
 /**
- * Device IDs whose agent has already been verified in this process. connect()
- * runs once per test, but the agent doesn't come and go during a run, so the
- * `mobilecli agent status` subprocess only needs to be spawned once per device.
+ * Device IDs whose agent has already been verified in this process. The agent doesn't come
+ * and go during a run, so once it was seen on a device it is not looked for there again.
  */
 const agentVerified = new Set<string>();
 
@@ -18,6 +17,15 @@ interface MobilecliAgentStatusResponse {
     message?: string;
     agent?: { version: string; bundleId: string };
   };
+}
+
+/**
+ * Whether a failed command failed because the agent is not on the device. mobilecli says so on
+ * iOS: "failed to start agent on device <id>: agent is not installed, use '...' to install it".
+ * Android has no agent to install.
+ */
+export function isAgentMissingError(err: unknown): boolean {
+  return err instanceof Error && /agent is not installed/i.test(err.message);
 }
 
 /**

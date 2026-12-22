@@ -37,7 +37,7 @@ import type {
 import { NoDeviceAvailableError, gestureSequenceToTapActions, osVersionSatisfies, parseOsVersion } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { resolveMobilecliBinary } from './resolve-binary.js';
-import { ensureAgentInstalled } from './agent.js';
+import { ensureAgentInstalled, isAgentMissingError } from './agent.js';
 import { ensureMobilecliReachable, type ServerHandle } from './server.js';
 
 export const DEFAULT_URL = 'ws://localhost:12000/ws';
@@ -306,7 +306,8 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
       }
       debug('resolved device %s (platform=%s, type=%s)', device.id, platform, device.type);
 
-      ensureAgentInstalled(resolveMobilecliBinary(this.mobilecliPath), device);
+      // The agent is not checked here: that is a mobilecli run on every connect. A command
+      // that finds it missing says so, and call() installs it then.
 
       this.session = { deviceId: device.id, deviceName: device.name, platform, deviceType: device.type, rpc };
       return { deviceId: device.id, platform };
@@ -753,9 +754,25 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
   // ─── Helpers ─────────────────────────────────────────────────
 
   /** RPC call on the active session, auto-injecting deviceId. */
-  private call<T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  private async call<T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T> {
     const session = this.requireSession();
-    return session.rpc.call<T>(method, { deviceId: session.deviceId, ...params }, timeoutMs);
+    const send = () => session.rpc.call<T>(method, { deviceId: session.deviceId, ...params }, timeoutMs);
+    try {
+      return await send();
+    } catch (err) {
+      if (!isAgentMissingError(err)) {
+        throw err;
+      }
+      // Installs the agent on a simulator or emulator; on a real device it throws how to install it.
+      ensureAgentInstalled(resolveMobilecliBinary(this.mobilecliPath), {
+        id: session.deviceId,
+        name: session.deviceName,
+        platform: session.platform,
+        type: session.deviceType,
+        state: 'online',
+      });
+      return send();
+    }
   }
 
   private requireSession() {
