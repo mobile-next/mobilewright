@@ -61,6 +61,8 @@ export interface AppInfo {
   bundleId: string;
   name?: string;
   version?: string;
+  /** Focused component, reported for the foreground app only: activity class on Android, view controller class on iOS. */
+  activity?: string;
 }
 
 export interface LaunchOptions {

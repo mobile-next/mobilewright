@@ -68,6 +68,7 @@ interface MobileNextAppEntry {
   bundleId?: string;
   appName?: string;
   version?: string;
+  activity?: string;
 }
 
 interface MobileNextDeviceInfoResponse {
@@ -471,6 +472,7 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       bundleId: result.bundleId ?? result.packageName ?? '',
       name: result.appName,
       version: result.version,
+      activity: result.activity || undefined,
     };
   }
 

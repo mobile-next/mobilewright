@@ -115,6 +115,34 @@ mobilewright-cli snapshot            # same device
 
 The `MOBILEWRIGHT_DEVICE` environment variable works as a default for `--device`.
 
+## Finding an app's bundle ID
+
+`launch` and `terminate` take a bundle ID (iOS) or package name (Android). To find it, open the
+app on the device, then ask which app is in the foreground:
+
+```bash
+mobilewright-cli foreground
+```
+
+```
+### Result
+App: com.example.app
+Name: Example
+Version: 2.4.1
+Activity: .MainActivity
+```
+
+`Activity` is the activity class on Android and the view controller class on iOS. `Name`,
+`Version` and `Activity` are left out when the device does not report them. With `--json` the
+ID is at `result.bundleId` on both platforms.
+
+Some Android devices cannot report the foreground app. There, or for an app you have not opened,
+list every installed app with its ID:
+
+```bash
+mobilewright-cli apps
+```
+
 ## Sessions
 
 Refs and the chosen device live in a session file. The default session is `default`;
@@ -137,6 +165,7 @@ Session files are stored under the system temp directory, or under
 |---------|-------------|
 | `devices` | List connected devices, simulators and emulators |
 | `apps` | List installed apps |
+| `foreground` | Show the app in the foreground: bundle ID, name, version and activity |
 | `app-install <path>` | Install a `.apk` (Android) or `.ipa`/`.zip`/`.app` (iOS) |
 | `launch <bundleId>` | Launch an app and wait for it to reach the foreground |
 | `terminate <bundleId>` | Terminate a running app |
