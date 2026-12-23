@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import type { MobilewrightDriver } from '@mobilewright/protocol';
 import { MobileNextDriver } from '@mobilewright/driver-mobilenext';
 import { MobilecliDriver } from '@mobilewright/driver-mobilecli';
-import { defineConfig, toArray } from './config.js';
+import { defineConfig, toArray, type MobilewrightConfig } from './config.js';
 import { getActiveDriver } from './driver-registry.js';
 
 type ReporterEntry = [string, unknown?];
@@ -249,6 +249,27 @@ test('defineConfig uses PLAYWRIGHT_JSON_OUTPUT_FILE when the user json reporter 
   const shimOptions = shimEntry[1] as { jsonResultsPath: string };
   expect(shimOptions.jsonResultsPath).toBe(resolve('/tmp/env-results.json'));
 });
+
+for (const { title, reporter } of [
+  { title: 'a json reporter with an absolute outputFile', reporter: [['json', { outputFile: '/tmp/x.json' }]] as ReporterEntry[] },
+  { title: 'no json reporter', reporter: [['list']] as ReporterEntry[] },
+]) {
+  test(`defineConfig reads the report from PLAYWRIGHT_JSON_OUTPUT_FILE, where Playwright writes it, with ${title}`, () => {
+    const config = withEnvVars({ PLAYWRIGHT_JSON_OUTPUT_FILE: '/tmp/env-results.json' }, () =>
+      defineConfig({
+        driver: new MobileNextDriver({ apiKey: 'key' }),
+        reporter: reporter as MobilewrightConfig['reporter'],
+      }),
+    );
+    const reporters = config.reporter as ReporterEntry[];
+
+    expect(reporters.filter(([name]) => name === 'json')).toHaveLength(1);
+    expect(reporters[reporters.length - 1]![1]).toEqual({
+      jsonResultsPath: resolve('/tmp/env-results.json'),
+      cleanupJsonResults: false,
+    });
+  });
+}
 
 test('defineConfig uses PLAYWRIGHT_JSON_OUTPUT_DIR and _NAME when the user json reporter has no outputFile', () => {
   const config = withEnvVars(
