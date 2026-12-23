@@ -270,11 +270,13 @@ test('defineConfig uses PLAYWRIGHT_JSON_OUTPUT_DIR and _NAME when the user json 
 });
 
 test('defineConfig writes its own json report when only PLAYWRIGHT_JSON_OUTPUT_NAME is set, as the folder is unknown', () => {
-  const config = withEnvVars({ PLAYWRIGHT_JSON_OUTPUT_NAME: 'out.json' }, () =>
-    defineConfig({
-      driver: new MobileNextDriver({ apiKey: 'key' }),
-      reporter: [['json']],
-    }),
+  const config = withoutJsonEnvVars(() =>
+    withEnvVars({ PLAYWRIGHT_JSON_OUTPUT_NAME: 'out.json' }, () =>
+      defineConfig({
+        driver: new MobileNextDriver({ apiKey: 'key' }),
+        reporter: [['json']],
+      }),
+    ),
   );
   const reporters = config.reporter as ReporterEntry[];
 
