@@ -154,20 +154,21 @@ export class Screen {
       return roots;
     }
     const dialog = findDialog(roots, this.dialogDriver);
-    if (this.dialogTaps !== dialogTapsBeforeRead) {
-      // may still show the dialog that was answered during this read; the next poll reads again
-      if (!dialog && this.dialogKeyChanges === keyChangesBeforeRead) {
+    if (!dialog) {
+      // another poll may have reported a dialog that opened after this read started; that one keeps its key
+      if (this.dialogKeyChanges === keyChangesBeforeRead) {
         this.setLastDialogKey(undefined);
       }
       return roots;
     }
-    if (dialog?.key === this.lastDialogKey) {
+    if (this.dialogTaps !== dialogTapsBeforeRead) {
+      // a dialog was answered during this read, so what it shows may be gone: read again, without reporting it
+      return this.rawDriver.getViewHierarchy();
+    }
+    if (dialog.key === this.lastDialogKey) {
       return roots;
     }
-    this.setLastDialogKey(dialog?.key);
-    if (!dialog) {
-      return roots;
-    }
+    this.setLastDialogKey(dialog.key);
     await this.emitDialog(dialog);
     return this.rawDriver.getViewHierarchy();
   }

@@ -352,9 +352,39 @@ test.describe('screen.on(dialog)', () => {
     const slowPoll = screen.getByText('OK').isVisible();
     await screen.getByText('Continue').isVisible();
     finishSlowRead();
-    await slowPoll;
+    expect(await slowPoll).toBe(false);
     expect(events).toBe(1);
     expect(device.taps).toEqual([centerOfButtonAt(200)]);
+  });
+
+  test('a tap whose read overlapped the answer does not press the button of the closed dialog', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const screen = new Screen(device.driver);
+    screen.on('dialog', async (dialog) => {
+      await dialog.accept();
+      device.show(appScreenWithButton('Continue'));
+    });
+    const finishSlowRead = holdNextRead(device);
+    const lateTap = screen.getByText('OK').tap({ timeout: 0 }).then(() => 'tapped', () => 'rejected');
+    await screen.getByText('Continue').isVisible();
+    finishSlowRead();
+    expect(await lateTap).toBe('rejected');
+    expect(device.taps).toEqual([centerOfButtonAt(200)]);
+  });
+
+  test('a read from before the dialog opened does not make it reported again', async () => {
+    const device = createFakeDevice(appScreenWithButton('Continue'));
+    const screen = new Screen(device.driver);
+    const events: string[] = [];
+    screen.on('dialog', (dialog) => { events.push(dialog.title()); });
+    const finishSlowRead = holdNextRead(device);
+    const slowPoll = screen.getByText('Continue').isVisible();
+    device.show(simpleAlert());
+    await screen.getByText('OK').isVisible();
+    finishSlowRead();
+    await slowPoll;
+    await screen.getByText('OK').isVisible();
+    expect(events).toEqual(['Simple Alert']);
   });
 
   test('a dialog that opens before the tap on the previous one returns is reported once', async () => {
