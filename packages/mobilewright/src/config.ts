@@ -194,17 +194,12 @@ function normalizeReporters(reporter: MobilewrightConfig['reporter']): ReporterE
 
 /**
  * Mirrors Playwright's own resolution of the JSON reporter's output file from
- * env vars, for a `json` reporter entry that has no explicit `outputFile`:
- * `PLAYWRIGHT_JSON_OUTPUT_FILE`, else `PLAYWRIGHT_JSON_OUTPUT_DIR` /
- * `PLAYWRIGHT_JSON_OUTPUT_NAME`. Returns undefined when the file is unknown:
- * without a name Playwright writes to stdout, and without a dir it uses the
- * config directory, which is unknowable here.
+ * `PLAYWRIGHT_JSON_OUTPUT_DIR` / `PLAYWRIGHT_JSON_OUTPUT_NAME`, for a `json`
+ * reporter entry that has no explicit `outputFile`. Returns undefined when the
+ * file is unknown: without a name Playwright writes to stdout, and without a
+ * dir it uses the config directory, which is unknowable here.
  */
 function resolvePlaywrightJsonEnvPath(): string | undefined {
-  const explicitFile = process.env['PLAYWRIGHT_JSON_OUTPUT_FILE'];
-  if (explicitFile) {
-    return resolve(process.cwd(), explicitFile);
-  }
   const name = process.env['PLAYWRIGHT_JSON_OUTPUT_NAME'];
   const dir = process.env['PLAYWRIGHT_JSON_OUTPUT_DIR'];
   if (!name || !dir) {
@@ -226,8 +221,13 @@ export function observerReporters(driver: MobilewrightDriver | undefined, userRe
 
   const jsonEntry = userReporters.find(([name]) => name === 'json');
 
+  // Playwright lets this env var win over any `outputFile`, including the one injected below.
+  const envFile = process.env['PLAYWRIGHT_JSON_OUTPUT_FILE'];
+
   let jsonResultsPath: string | undefined;
-  if (jsonEntry) {
+  if (envFile) {
+    jsonResultsPath = resolve(process.cwd(), envFile);
+  } else if (jsonEntry) {
     const jsonOptions = jsonEntry[1] as { outputFile?: string } | undefined;
     const userOutputFile = jsonOptions?.outputFile;
     if (userOutputFile === undefined) {
@@ -248,6 +248,8 @@ export function observerReporters(driver: MobilewrightDriver | undefined, userRe
     jsonResultsPath = join(mkdtempSync(join(tmpdir(), 'mobilewright-results-')), 'results.json');
     injectedJson = ['json', { outputFile: jsonResultsPath }];
     cleanupJsonResults = true;
+  } else if (!jsonEntry) {
+    injectedJson = ['json'];
   }
 
   const shimEntry: ReporterEntry = [
