@@ -94,8 +94,25 @@ function walkTree(
 ): void {
   for (const node of nodes) {
     visitor(node);
-    walkTree(node.children, visitor);
+    walkTree(duplicateFreeChildren(node), visitor);
   }
+}
+
+/**
+ * iOS reports some React Native elements with one child that is an identical copy: same type,
+ * label and bounds (#495). Counting both would double every match. A sole child that copies its
+ * parent is skipped; a child that differs, or a sibling among several, is kept.
+ */
+function duplicateFreeChildren(node: ViewNode): ViewNode[] {
+  const [only] = node.children;
+  if (node.children.length !== 1 || !only) return node.children;
+  const sameBounds =
+    only.bounds.x === node.bounds.x &&
+    only.bounds.y === node.bounds.y &&
+    only.bounds.width === node.bounds.width &&
+    only.bounds.height === node.bounds.height;
+  const sameIdentity = only.type === node.type && only.label === node.label;
+  return sameIdentity && sameBounds ? only.children : node.children;
 }
 
 export const WEBVIEW_TYPES = new Set([
