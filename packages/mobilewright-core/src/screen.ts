@@ -43,6 +43,8 @@ export class Screen {
   private dialogHandlers: DialogHandler[] = [];
   // key of the dialog last reported, so each dialog fires 'dialog' once rather than on every poll
   private lastDialogKey: string | undefined;
+  // counts taps on dialog buttons, so a poll can tell that the screen it read is from before the latest one
+  private dialogTaps = 0;
 
   constructor(
     private readonly rawDriver: MobilewrightDriver,
@@ -65,9 +67,13 @@ export class Screen {
     this.dialogDriver = new Proxy(rawDriver, {
       get: (target, prop) => {
         if (prop === 'tap') {
-          return (x: number, y: number) => {
-            this.lastDialogKey = undefined;
-            return target.tap(x, y);
+          return async (x: number, y: number) => {
+            try {
+              await target.tap(x, y);
+            } finally {
+              this.lastDialogKey = undefined;
+              this.dialogTaps++;
+            }
           };
         }
         const value = Reflect.get(target, prop, target);
@@ -135,9 +141,13 @@ export class Screen {
   }
 
   private async viewTreeHandlingDialogs(): Promise<ViewNode[]> {
+    const dialogTapsBeforeRead = this.dialogTaps;
     const roots = await this.rawDriver.getViewHierarchy();
     if (this.dialogHandlers.length === 0) {
       return roots;
+    }
+    if (this.dialogTaps !== dialogTapsBeforeRead) {
+      return roots; // may still show the dialog that was answered during this read; the next poll reads again
     }
     const dialog = findDialog(roots, this.dialogDriver);
     if (dialog?.key === this.lastDialogKey) {

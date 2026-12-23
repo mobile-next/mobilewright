@@ -305,6 +305,32 @@ test.describe('screen.on(dialog)', () => {
     expect(events).toBe(2);
   });
 
+  test('a dialog answered while another poll was reading the screen is not reported again', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const screen = new Screen(device.driver);
+    let events = 0;
+    screen.on('dialog', async (dialog) => {
+      events++;
+      await dialog.accept();
+      device.show(appScreenWithButton('Continue'));
+    });
+    const readScreen = device.driver.getViewHierarchy.bind(device.driver);
+    let finishSlowRead = () => {};
+    const slowReadMayFinish = new Promise<void>((resolve) => { finishSlowRead = resolve; });
+    device.driver.getViewHierarchy = async () => {
+      device.driver.getViewHierarchy = readScreen;
+      const treeWithDialog = await readScreen();
+      await slowReadMayFinish;
+      return treeWithDialog;
+    };
+    const slowPoll = screen.getByText('OK').isVisible();
+    await screen.getByText('Continue').isVisible();
+    finishSlowRead();
+    await slowPoll;
+    expect(events).toBe(1);
+    expect(device.taps).toEqual([centerOfButtonAt(200)]);
+  });
+
   test('off stops reporting dialogs', async () => {
     const screen = new Screen(createFakeDevice(confirmAlert()).driver);
     let events = 0;
