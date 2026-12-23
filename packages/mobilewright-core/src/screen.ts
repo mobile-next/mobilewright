@@ -68,10 +68,14 @@ export class Screen {
       get: (target, prop) => {
         if (prop === 'tap') {
           return async (x: number, y: number) => {
+            const answeredDialogKey = this.lastDialogKey;
             try {
               await target.tap(x, y);
             } finally {
-              this.lastDialogKey = undefined;
+              // another poll may have reported the next dialog already; that one keeps its key
+              if (this.lastDialogKey === answeredDialogKey) {
+                this.lastDialogKey = undefined;
+              }
               this.dialogTaps++;
             }
           };

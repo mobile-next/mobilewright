@@ -331,6 +331,34 @@ test.describe('screen.on(dialog)', () => {
     expect(device.taps).toEqual([centerOfButtonAt(200)]);
   });
 
+  test('a dialog that opens before the tap on the previous one returns is reported once', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const screen = new Screen(device.driver);
+    const events: string[] = [];
+    screen.on('dialog', async (dialog) => {
+      events.push(dialog.title());
+      if (dialog.title() === 'Confirm Alert') {
+        await dialog.accept();
+      }
+    });
+    let finishTap = () => {};
+    const tapMayFinish = new Promise<void>((resolve) => { finishTap = resolve; });
+    let secondDialogOpened = () => {};
+    const secondDialogOpen = new Promise<void>((resolve) => { secondDialogOpened = resolve; });
+    device.driver.tap = async () => {
+      device.show(simpleAlert());
+      secondDialogOpened();
+      await tapMayFinish;
+    };
+    const pollAnsweringFirstDialog = screen.getByText('OK').isVisible();
+    await secondDialogOpen;
+    await screen.getByText('OK').isVisible();
+    finishTap();
+    await pollAnsweringFirstDialog;
+    await screen.getByText('OK').isVisible();
+    expect(events).toEqual(['Confirm Alert', 'Simple Alert']);
+  });
+
   test('off stops reporting dialogs', async () => {
     const screen = new Screen(createFakeDevice(confirmAlert()).driver);
     let events = 0;
