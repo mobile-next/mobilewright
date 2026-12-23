@@ -124,6 +124,10 @@ Your own `reporter:` entries are preserved — Mobilewright appends what it need
 them. If your config already includes a `json` reporter with an `outputFile`, that report is
 reused for the upload instead of writing a second one.
 
+`npx mobilewright test --reporter <name>` replaces the `reporter:` entries in your config, and
+results are still uploaded. The links to the test run and the uploaded report are printed to
+stderr, so `--reporter json > results.json` contains only the report.
+
 ## Test runner
 
 How tests are discovered and executed.

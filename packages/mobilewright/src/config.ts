@@ -8,7 +8,7 @@ import { MobilecliDriver } from '@mobilewright/driver-mobilecli';
 import { MobileNextDriver, type MobileNextDriverOptions } from '@mobilewright/driver-mobilenext';
 import { setActiveDriver } from './driver-registry.js';
 
-type ReporterEntry = [string] | [string, unknown];
+export type ReporterEntry = [string] | [string, unknown];
 
 /** Pre-0.0.53 driver config shape: `{ type: 'mobilenext' | 'mobilecli', ...options }`. */
 type LegacyDriverConfig = { type: string } & Record<string, unknown>;
@@ -196,8 +196,9 @@ function normalizeReporters(reporter: MobilewrightConfig['reporter']): ReporterE
  * Mirrors Playwright's own resolution of the JSON reporter's output file from
  * env vars, for a `json` reporter entry that has no explicit `outputFile`:
  * `PLAYWRIGHT_JSON_OUTPUT_FILE`, else `PLAYWRIGHT_JSON_OUTPUT_DIR` /
- * `PLAYWRIGHT_JSON_OUTPUT_NAME` (dir defaults to cwd). Returns undefined when
- * none are set, meaning Playwright would write to stdout instead of a file.
+ * `PLAYWRIGHT_JSON_OUTPUT_NAME`. Returns undefined when the file is unknown:
+ * without a name Playwright writes to stdout, and without a dir it uses the
+ * config directory, which is unknowable here.
  */
 function resolvePlaywrightJsonEnvPath(): string | undefined {
   const explicitFile = process.env['PLAYWRIGHT_JSON_OUTPUT_FILE'];
@@ -205,25 +206,24 @@ function resolvePlaywrightJsonEnvPath(): string | undefined {
     return resolve(process.cwd(), explicitFile);
   }
   const name = process.env['PLAYWRIGHT_JSON_OUTPUT_NAME'];
-  if (!name) {
+  const dir = process.env['PLAYWRIGHT_JSON_OUTPUT_DIR'];
+  if (!name || !dir) {
     return undefined;
   }
-  const dir = process.env['PLAYWRIGHT_JSON_OUTPUT_DIR'] ?? '.';
   return resolve(process.cwd(), dir, name);
 }
 
 /**
- * Injects the observer shim reporter (and, when needed, a `json` reporter to
- * feed it) into `config.reporter` — only when the configured driver exposes
- * a `TestObserver`. See the JSON-path merge rules in
+ * The observer shim reporter (and, when needed, a `json` reporter to feed it)
+ * to run alongside `userReporters` — empty unless the driver exposes a
+ * `TestObserver`. See the JSON-path merge rules in
  * docs/superpowers/specs/2026-08-13-driver-test-observer-design.md.
  */
-function injectObserverReporter(config: MobilewrightConfig): MobilewrightConfig {
-  if (!config.driver?.observer) {
-    return config;
+export function observerReporters(driver: MobilewrightDriver | undefined, userReporters: ReporterEntry[]): ReporterEntry[] {
+  if (!driver?.observer) {
+    return [];
   }
 
-  const userReporters = normalizeReporters(config.reporter);
   const jsonEntry = userReporters.find(([name]) => name === 'json');
 
   let jsonResultsPath: string | undefined;
@@ -250,16 +250,26 @@ function injectObserverReporter(config: MobilewrightConfig): MobilewrightConfig 
     cleanupJsonResults = true;
   }
 
-  const baseReporters: ReporterEntry[] = userReporters.length > 0 ? userReporters : [['list']];
   const shimEntry: ReporterEntry = [
     fileURLToPath(new URL('./observer-reporter.js', import.meta.url)),
     { jsonResultsPath, cleanupJsonResults },
   ];
 
+  return [...(injectedJson ? [injectedJson] : []), shimEntry];
+}
+
+function injectObserverReporter(config: MobilewrightConfig): MobilewrightConfig {
+  const userReporters = normalizeReporters(config.reporter);
+  const injected = observerReporters(config.driver, userReporters);
+  if (injected.length === 0) {
+    return config;
+  }
+
+  const baseReporters: ReporterEntry[] = userReporters.length > 0 ? userReporters : [['list']];
   return {
     ...config,
     captureGitInfo: { commit: true, ...config.captureGitInfo },
-    reporter: [...baseReporters, ...(injectedJson ? [injectedJson] : []), shimEntry],
+    reporter: [...baseReporters, ...injected],
   };
 }
 

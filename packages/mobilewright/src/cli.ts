@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import type { DeviceInfo } from '@mobilewright/protocol';
 import { MobilecliDriver, DEFAULT_URL, resolveMobilecliBinary, ensureMobilecliReachable } from '@mobilewright/driver-mobilecli';
-import { loadConfig, HTML_REPORT_DIR } from './config.js';
+import { loadConfig, observerReporters, HTML_REPORT_DIR, type ReporterEntry } from './config.js';
 import { gatherChecks, renderTerminal, renderJSON } from './commands/doctor.js';
 import { brandReport } from './reporter.js';
 import { buildConfigOverrides, type TestCommandOptions } from './test-options.js';
@@ -73,6 +73,17 @@ program
     }
 
     const config = await loadConfigFromFile(configFile, overrides);
+
+    // --reporter replaced the config file's reporters, including the driver's observer. It can't go
+    // into `overrides.additionalReporters`: the driver is only known once the config file is loaded.
+    const cliReporters = overrides.reporter as ReporterEntry[] | undefined;
+    if (cliReporters && getActiveDriver()?.observer && !opts.list) {
+      if (!cliReporters.some(([name]) => name === 'json')) {
+        // It wins over any `outputFile`, so the observer's own JSON report would overwrite the user's file.
+        delete process.env['PLAYWRIGHT_JSON_OUTPUT_FILE'];
+      }
+      config.config.reporter.push(...observerReporters(getActiveDriver(), cliReporters));
+    }
 
     const runOptions: Parameters<typeof runAllTestsWithConfig>[1] = {
       locations: args.length ? args : undefined,

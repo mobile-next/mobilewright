@@ -269,6 +269,20 @@ test('defineConfig uses PLAYWRIGHT_JSON_OUTPUT_DIR and _NAME when the user json 
   expect(shimOptions.jsonResultsPath).toBe(resolve('/tmp/reports', 'out.json'));
 });
 
+test('defineConfig writes its own json report when only PLAYWRIGHT_JSON_OUTPUT_NAME is set, as the folder is unknown', () => {
+  const config = withEnvVars({ PLAYWRIGHT_JSON_OUTPUT_NAME: 'out.json' }, () =>
+    defineConfig({
+      driver: new MobileNextDriver({ apiKey: 'key' }),
+      reporter: [['json']],
+    }),
+  );
+  const reporters = config.reporter as ReporterEntry[];
+
+  const shimOptions = reporters[reporters.length - 1]![1] as { jsonResultsPath: string };
+  expect(shimOptions.jsonResultsPath).toMatch(/mobilewright-results-/);
+  expect(reporters).toContainEqual(['json', { outputFile: shimOptions.jsonResultsPath }]);
+});
+
 test('defineConfig appends a tmp json reporter alongside an untouched stdout json entry when no env vars are set', () => {
   const config = withoutJsonEnvVars(() =>
     defineConfig({
