@@ -103,6 +103,7 @@ test('uploads by default when uploadReport is not set', async () => {
   const observer = new MobileNextTestObserver({
     apiKey: 'key',
     testResult: {},
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: spyUpload,
   });
 
@@ -123,6 +124,7 @@ test('always uploads when uploadReport is on regardless of test outcomes', async
   const observer = new MobileNextTestObserver({
     apiKey: 'key',
     testResult: { uploadReport: 'on' },
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: spyUpload,
   });
 
@@ -196,6 +198,7 @@ test('warns and skips the upload when no JSON report is available', async () => 
   const observer = new MobileNextTestObserver({
     apiKey: 'key',
     testResult: { uploadReport: 'on' },
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: spyUpload,
   });
 
@@ -233,6 +236,7 @@ test('passes apiKey, name, tags, environment, report, and userAgent to upload fu
       tags: ['ci', 'nightly'],
       environment: 'staging',
     },
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: spyUpload,
   });
 
@@ -263,6 +267,7 @@ test('does not throw when upload function rejects', async () => {
   const observer = new MobileNextTestObserver({
     apiKey: 'key',
     testResult: { uploadReport: 'on' },
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: failingUpload,
   });
 
@@ -308,6 +313,7 @@ test('injects extracted source snippets into the uploaded report at the matching
   const observer = new MobileNextTestObserver({
     apiKey: 'key',
     testResult: { uploadReport: 'on' },
+    _createFn: makeLiveSpies({ createFails: true }).createFn,
     _uploadFn: spyUpload,
   });
 
