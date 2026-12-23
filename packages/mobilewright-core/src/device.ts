@@ -181,13 +181,19 @@ export class Device {
       return;
     }
     const timeout = this.opts.appLaunchTimeout ?? LAUNCH_APP_TIMEOUT;
+    const failMessage = `launchApp: timed out waiting for "${bundleId}" to be in foreground`;
     debug('waiting for %s to reach foreground', bundleId);
     try {
-      await retryUntil(
-        () => this.getForegroundApp(),
-        (app) => app.bundleId === bundleId,
+      // retryUntil only checks the time between requests, so a slow one could outlast the timeout.
+      await raceWithTimeout(
+        retryUntil(
+          () => this.getForegroundApp(),
+          (app) => app.bundleId === bundleId,
+          timeout,
+          failMessage,
+        ),
         timeout,
-        `launchApp: timed out waiting for "${bundleId}" to be in foreground`,
+        failMessage,
       );
       debug('%s is in foreground', bundleId);
     } catch (err) {
