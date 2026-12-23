@@ -27,6 +27,25 @@ function runResultWithoutReport(status: RunResultInfo['status'] = 'passed'): Run
   return { status, startTime: new Date(), duration: 1000 };
 }
 
+/** Collects what `fn` writes to stdout and stderr instead of printing it. */
+async function captureOutput(fn: () => Promise<void>): Promise<{ stdout: string; stderr: string }> {
+  const output = { stdout: '', stderr: '' };
+  const original = { stdout: process.stdout.write, stderr: process.stderr.write };
+  for (const name of ['stdout', 'stderr'] as const) {
+    process[name].write = (chunk: string | Uint8Array) => {
+      output[name] += chunk.toString();
+      return true;
+    };
+  }
+  try {
+    await fn();
+  } finally {
+    process.stdout.write = original.stdout;
+    process.stderr.write = original.stderr;
+  }
+  return output;
+}
+
 const passingTestResult: TestResultInfo = { status: 'passed', retry: 0, duration: 5, errors: [], steps: [] };
 const failedTestResult: TestResultInfo = { status: 'failed', retry: 0, duration: 5, errors: ['boom'], steps: [] };
 const timedOutTestResult: TestResultInfo = { status: 'timedOut', retry: 0, duration: 5, errors: [], steps: [] };
@@ -491,4 +510,24 @@ test('finishes the running test result as errored when no JSON report is availab
   expect(spies.finished[0]?.testResultId).toBe('live-1');
   expect(spies.finished[0]?.status).toBe('errored');
   expect(spies.finished[0]?.report).toEqual({});
+});
+
+test('prints the run and report links to stderr, so a report piped from stdout stays intact', async () => {
+  const { path, cleanup } = makeTempResultsFile();
+  const spies = makeLiveSpies();
+  const observer = new MobileNextTestObserver({
+    apiKey: 'key',
+    testResult: { uploadReport: 'on' },
+    _createFn: spies.createFn, _finishFn: spies.finishFn, _uploadFn: spies.uploadFn,
+  });
+
+  const { stdout, stderr } = await captureOutput(async () => {
+    await observer.onRunStart({ totalTests: 1 });
+    await observer.onRunEnd(runResultReadingFile(path, 'passed'));
+  });
+
+  expect(stdout).toBe('');
+  expect(stderr).toContain('Test run: ');
+  expect(stderr).toContain('Report uploaded: ');
+  cleanup();
 });

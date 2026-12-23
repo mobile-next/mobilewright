@@ -375,7 +375,7 @@ Adjust it to the project:
 
 There is no emulator fallback. The workflow requires `MOBILENEXT_API_KEY`. GitHub doesn't pass secrets to pull requests from forks or from Dependabot, so keep the `if:` on both jobs, or on the test job when you reuse an existing build: it skips the tests on those pull requests instead of failing them. Tell the user to create an API key at mobilenext.ai and add it as a repository secret named `MOBILENEXT_API_KEY`.
 
-Set reporters in the config, never with `--reporter` on the command line. The command-line flag replaces every configured reporter, including the one that uploads results to Mobile Next.
+Set reporters in the config, never with `--reporter` on the command line. The command-line flag replaces every configured reporter.
 
 ## 10. Final message to the user
 
@@ -401,7 +401,7 @@ End with this checklist:
 | Calling `app.clearData()` or `clearAppData()`, uninstalling or reinstalling the app | Ask the user to delete the app and install it again (section 8) |
 | Hardcoding a password, or writing it to `.env` | Read it from `process.env` (section 7) |
 | `fill(password)` without `mask` | `fill(password, { mask: true })` (section 7) |
-| `npx mobilewright test --reporter ...` in CI | Set `reporter` in the config; the flag drops the Mobile Next upload |
+| `npx mobilewright test --reporter ...` in CI | Set `reporter` in the config; the flag replaces every configured reporter |
 | `npm ci` in a pnpm, Yarn or Bun repository | The lockfile's install command (section 9) |
 | `npm init mobilewright` or `create-mobilewright` | The setup in section 3 |
 | Allocating a cloud device without asking, or not releasing it | Ask first, and release it even when exploring fails (section 5) |
