@@ -58,6 +58,12 @@ function captionMatcher(name: string | RegExp): (caption: string) => boolean {
 }
 
 export class Dialog {
+  /**
+   * Called right before a button is pressed, but not before the tap on the text field of a prompt, which stays open.
+   * @internal
+   */
+  onAnswer?: () => void;
+
   constructor(
     private readonly driver: MobilewrightDriver,
     private readonly _type: DialogType,
@@ -98,19 +104,19 @@ export class Dialog {
   async accept(promptText?: string): Promise<void> {
     const button = this.requireButton(this.acceptButton, 'accept');
     if (promptText === undefined || !this.input) {
-      await this.tapNode(button);
+      await this.pressButton(button);
       return;
     }
     await this.tapNode(this.input);
     await this.driver.typeText(promptText);
     // the keyboard that opened for typing pushes the dialog up, so find the button again
     const moved = findDialog(await this.driver.getViewHierarchy(), this.driver)?.acceptButton;
-    await this.tapNode(moved ?? button);
+    await this.pressButton(moved ?? button);
   }
 
   /** Press the negative button ("Cancel", "Don't allow"), or the only button of a single-button alert. */
   async dismiss(): Promise<void> {
-    await this.tapNode(this.requireButton(this.dismissButton, 'dismiss'));
+    await this.pressButton(this.requireButton(this.dismissButton, 'dismiss'));
   }
 
   /**
@@ -125,7 +131,7 @@ export class Dialog {
       const wanted = name instanceof RegExp ? String(name) : `"${name}"`;
       throw new Error(`Dialog has no button ${wanted}. Buttons: ${JSON.stringify(this.buttons())}`);
     }
-    await this.tapNode(button);
+    await this.pressButton(button);
   }
 
   /** Identity used to fire the 'dialog' event once per dialog, not once per poll. */
@@ -138,6 +144,11 @@ export class Dialog {
       throw new Error(`Cannot ${action} dialog: no matching button. Buttons: ${JSON.stringify(this.buttons())}`);
     }
     return button;
+  }
+
+  private async pressButton(button: ViewNode): Promise<void> {
+    this.onAnswer?.();
+    await this.tapNode(button);
   }
 
   private async tapNode(node: ViewNode): Promise<void> {
