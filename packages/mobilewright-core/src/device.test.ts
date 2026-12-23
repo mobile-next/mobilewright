@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
 import type {
+  AppLaunchOptions,
   FoldState,
   Geolocation,
+  LaunchOptions,
   MobilewrightDriver,
   Orientation,
   AppInfo,
@@ -325,5 +327,43 @@ test.describe('Device with a driver that has no fill()', () => {
     await device.driver.fill('');
 
     expect(calls).toEqual(['clearText']);
+  });
+});
+
+test.describe('Device.launchApp() launch options', () => {
+  function deviceRecordingLaunches(defaults?: AppLaunchOptions): { device: Device; launches: Array<LaunchOptions | undefined> } {
+    const driver = createMockDriver({ width: 390, height: 844, scale: 3 });
+    const launches: Array<LaunchOptions | undefined> = [];
+    driver.launchApp = async (_bundleId, opts) => {
+      launches.push(opts);
+    };
+    return { device: new Device(driver, { launchOptions: defaults }), launches };
+  }
+
+  test('the default args and env reach a launch that passes none', async () => {
+    const { device, launches } = deviceRecordingLaunches({ args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } });
+
+    await device.launchApp('com.test');
+
+    expect(launches).toEqual([{ args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }]);
+  });
+
+  test('a launch overrides one default key and keeps the rest', async () => {
+    const { device, launches } = deviceRecordingLaunches({ args: { featureX: 'on', apiBaseUrl: 'https://staging.example.com' } });
+
+    await device.launchApp('com.test', { args: { featureX: 'off' }, locales: ['fr-FR'] });
+
+    expect(launches).toEqual([{
+      locales: ['fr-FR'],
+      args: { featureX: 'off', apiBaseUrl: 'https://staging.example.com' },
+    }]);
+  });
+
+  test('without defaults the launch options are passed through untouched', async () => {
+    const { device, launches } = deviceRecordingLaunches();
+
+    await device.launchApp('com.test', { args: { featureX: 'on' } });
+
+    expect(launches).toEqual([{ args: { featureX: 'on' } }]);
   });
 });
