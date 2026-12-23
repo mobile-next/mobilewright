@@ -253,6 +253,40 @@ test.describe('responding to a dialog', () => {
 
 // ─── Screen integration ──────────────────────────────────────────
 
+// The next read returns the screen as it is when the read starts, but only once the returned function is called.
+function holdNextRead(device: FakeDevice): () => void {
+  const readScreen = device.driver.getViewHierarchy.bind(device.driver);
+  let finishRead = () => {};
+  const readMayFinish = new Promise<void>((resolve) => { finishRead = resolve; });
+  device.driver.getViewHierarchy = async () => {
+    device.driver.getViewHierarchy = readScreen;
+    const tree = await readScreen();
+    await readMayFinish;
+    return tree;
+  };
+  return finishRead;
+}
+
+// Accepts the first dialog and leaves later ones open. The tap returns once finishTap() is called.
+function answerFirstDialogWithSlowTap(device: FakeDevice, screen: Screen) {
+  const events: string[] = [];
+  screen.on('dialog', async (dialog) => {
+    events.push(dialog.title());
+    if (events.length === 1) {
+      await dialog.accept();
+    }
+  });
+  let finishTap = () => {};
+  const tapMayFinish = new Promise<void>((resolve) => { finishTap = resolve; });
+  let startTap = () => {};
+  const tapStarted = new Promise<void>((resolve) => { startTap = resolve; });
+  device.driver.tap = async () => {
+    startTap();
+    await tapMayFinish;
+  };
+  return { events, finishTap, tapStarted };
+}
+
 test.describe('screen.on(dialog)', () => {
   test('a dialog covering the target is handled and the tap goes through', async () => {
     const device = createFakeDevice(confirmAlert());
@@ -314,15 +348,7 @@ test.describe('screen.on(dialog)', () => {
       await dialog.accept();
       device.show(appScreenWithButton('Continue'));
     });
-    const readScreen = device.driver.getViewHierarchy.bind(device.driver);
-    let finishSlowRead = () => {};
-    const slowReadMayFinish = new Promise<void>((resolve) => { finishSlowRead = resolve; });
-    device.driver.getViewHierarchy = async () => {
-      device.driver.getViewHierarchy = readScreen;
-      const treeWithDialog = await readScreen();
-      await slowReadMayFinish;
-      return treeWithDialog;
-    };
+    const finishSlowRead = holdNextRead(device);
     const slowPoll = screen.getByText('OK').isVisible();
     await screen.getByText('Continue').isVisible();
     finishSlowRead();
@@ -334,29 +360,51 @@ test.describe('screen.on(dialog)', () => {
   test('a dialog that opens before the tap on the previous one returns is reported once', async () => {
     const device = createFakeDevice(confirmAlert());
     const screen = new Screen(device.driver);
-    const events: string[] = [];
-    screen.on('dialog', async (dialog) => {
-      events.push(dialog.title());
-      if (dialog.title() === 'Confirm Alert') {
-        await dialog.accept();
-      }
-    });
-    let finishTap = () => {};
-    const tapMayFinish = new Promise<void>((resolve) => { finishTap = resolve; });
-    let secondDialogOpened = () => {};
-    const secondDialogOpen = new Promise<void>((resolve) => { secondDialogOpened = resolve; });
-    device.driver.tap = async () => {
-      device.show(simpleAlert());
-      secondDialogOpened();
-      await tapMayFinish;
-    };
+    const { events, finishTap, tapStarted } = answerFirstDialogWithSlowTap(device, screen);
     const pollAnsweringFirstDialog = screen.getByText('OK').isVisible();
-    await secondDialogOpen;
+    await tapStarted;
+    device.show(simpleAlert());
     await screen.getByText('OK').isVisible();
     finishTap();
     await pollAnsweringFirstDialog;
     await screen.getByText('OK').isVisible();
     expect(events).toEqual(['Confirm Alert', 'Simple Alert']);
+  });
+
+  test('a dialog that closed during the tap on the previous one is reported when it opens again', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const screen = new Screen(device.driver);
+    const { events, finishTap, tapStarted } = answerFirstDialogWithSlowTap(device, screen);
+    const pollAnsweringFirstDialog = screen.getByText('OK').isVisible();
+    await tapStarted;
+    device.show(simpleAlert());
+    await screen.getByText('OK').isVisible();
+    device.show(appScreenWithButton('Continue'));
+    const finishRead = holdNextRead(device);
+    const pollWithoutDialog = screen.getByText('Continue').isVisible();
+    finishTap();
+    await pollAnsweringFirstDialog;
+    finishRead();
+    await pollWithoutDialog;
+    device.show(simpleAlert());
+    await screen.getByText('OK').isVisible();
+    expect(events).toEqual(['Confirm Alert', 'Simple Alert', 'Simple Alert']);
+  });
+
+  test('the same dialog opening again before the tap on it returns is reported once more, not twice', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const screen = new Screen(device.driver);
+    const { events, finishTap, tapStarted } = answerFirstDialogWithSlowTap(device, screen);
+    const pollAnsweringFirstDialog = screen.getByText('OK').isVisible();
+    await tapStarted;
+    device.show(appScreenWithButton('Continue'));
+    await screen.getByText('Continue').isVisible();
+    device.show(confirmAlert());
+    await screen.getByText('OK').isVisible();
+    finishTap();
+    await pollAnsweringFirstDialog;
+    await screen.getByText('OK').isVisible();
+    expect(events).toEqual(['Confirm Alert', 'Confirm Alert']);
   });
 
   test('off stops reporting dialogs', async () => {
