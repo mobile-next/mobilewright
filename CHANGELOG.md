@@ -1,3 +1,10 @@
+## [1.4.0] (2026-12-24)
+* Feat(cli): `mobilewright-cli foreground` prints the bundle ID or package name, name, version and activity of the app on screen ([#534](https://github.com/mobile-next/mobilewright/pull/534))
+* Feat: `device.getForegroundApp()` returns `activity`, the activity class on Android and the view controller class on iOS ([#534](https://github.com/mobile-next/mobilewright/pull/534))
+* Fix: `getByAltText()` and `getByTitle()` honor `exact: true` in web views, on the page, a locator and an iframe ([#553](https://github.com/mobile-next/mobilewright/pull/553)), thanks to [@a1573595](https://github.com/a1573595)
+* Fix(codegen): codegen and `mobilewright-cli` never name a text field locator by the text typed into it. They use the field's test ID, label or placeholder, so a recorded locator still matches after `fill()` ([#539](https://github.com/mobile-next/mobilewright/pull/539))
+* Feat(skills): the mobilewright-write-tests skill writes tests that read like the user's steps, and names and tags tests for known bugs with `@regression` ([#527](https://github.com/mobile-next/mobilewright/pull/527))
+
 ## [1.3.0] (2026-12-17)
 * Chore: upgrade mobilecli to 1.0.29 ([#526](https://github.com/mobile-next/mobilewright/pull/526))
 * Fix(iOS): reading the screen waits until the app's animations end, for at most 2 seconds, as it already does on Android. A tap on a sheet or alert that has just opened is no longer lost, which fixes tests that started failing on simulators with 1.2.0 ([mobilecli#668](https://github.com/mobile-next/mobilecli/pull/668)), thanks to [@wswebcreation](https://github.com/wswebcreation)
