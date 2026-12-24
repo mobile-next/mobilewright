@@ -1,5 +1,5 @@
 import type { ElementState, Locator, StepFn } from './locator.js';
-import { LocatorError } from './locator.js';
+import { LocatorError, StrictModeViolationError } from './locator.js';
 import { Page } from './page.js';
 import { WebLocator } from './web-locator.js';
 import { retryUntil } from './poll.js';
@@ -595,7 +595,7 @@ class LocatorAssertions {
           lastValue = await read();
           return lastValue;
         } catch (e) {
-          if (!(e instanceof LocatorError)) {
+          if (!(e instanceof LocatorError) || e instanceof StrictModeViolationError) {
             throw e;
           }
           lastValue = null;
