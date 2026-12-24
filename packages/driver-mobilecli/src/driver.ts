@@ -266,15 +266,15 @@ class MobilecliWebViewSession implements WebViewSession {
 
 const execFileAsync = promisify(execFile);
 
-// `mobilecli devices` runs in flight, by binary path.
-const deviceListingsInFlight = new Map<string, Promise<MobilecliDevicesResponse['data']['devices']>>();
+// Running `mobilecli devices` calls, keyed by binary path.
+const deviceListingsInFlight = new Map<string, Promise<MobilecliDeviceEntry[]>>();
 
 /**
  * Run `mobilecli devices` without blocking the event loop: it takes over a second, and the
  * Inspector polls it from the process that serves its screenshots. Callers asking while a run
  * is in flight share it, so listing iOS and Android at once is one run, not two.
  */
-function listMobilecliDevices(binary: string): Promise<MobilecliDevicesResponse['data']['devices']> {
+function listMobilecliDevices(binary: string): Promise<MobilecliDeviceEntry[]> {
   const inFlight = deviceListingsInFlight.get(binary);
   if (inFlight) {
     return inFlight;
