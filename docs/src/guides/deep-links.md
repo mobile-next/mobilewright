@@ -182,7 +182,7 @@ test('https link opens Safari when app is not installed', async ({ device }) => 
 test('https link opens Chrome when app is not installed', async ({ device }) => {
   await device.openUrl('https://example.com');
   const app = await device.getForegroundApp();
-  expect(app.packageName).toBe('com.android.chrome');
+  expect(app.bundleId).toBe('com.android.chrome');
 });
 ```
 
