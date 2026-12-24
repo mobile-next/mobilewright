@@ -31,6 +31,8 @@ export interface ConnectDeviceParams {
   platform: Platform;
   deviceId: string;
   deviceType?: DeviceType;
+  /** The device's name when already known; only used alongside deviceId and deviceType. */
+  deviceName?: string;
   driver?: MobilewrightDriver;
   url?: string;
   timeout?: number;
@@ -63,6 +65,7 @@ export async function connectDevice(params: ConnectDeviceParams): Promise<Device
     platform: params.platform,
     deviceId: params.deviceId,
     deviceType: params.deviceType,
+    deviceName: params.deviceName,
     timeout: params.timeout,
   });
 
@@ -135,6 +138,9 @@ function createLauncher(platform: Platform): PlatformLauncher {
       const device = await connectDevice({
         platform,
         deviceId: found.id,
+        // Known from the listing above; without the type the driver lists devices again to learn it.
+        deviceType: found.type,
+        deviceName: found.name,
         driver,
         timeout: opts.timeout,
         actionTimeout: opts.actionTimeout,

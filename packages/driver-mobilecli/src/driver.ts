@@ -298,7 +298,9 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
       const platform = config.platform;
       let device: DeviceInfo;
       if (config.deviceId && config.deviceType) {
-        device = { id: config.deviceId, name: '', platform, type: config.deviceType, state: 'online' };
+        // The caller already found the device: no listing. Its name, if given, is the exact one.
+        const name = typeof config.deviceName === 'string' ? config.deviceName : '';
+        device = { id: config.deviceId, name, platform, type: config.deviceType, state: 'online' };
       } else if (config.deviceId) {
         device = await this.findDeviceById(config.deviceId);
       } else {
