@@ -29,6 +29,28 @@ export interface ServerHandle {
   kill: () => Promise<void>;
 }
 
+// The Inspector can exit before startup returns a handle or before the
+// SIGTERM grace period elapses. Only synchronous cleanup can run at exit.
+const ownedServers = new Set<ChildProcess>();
+const terminationSignals: NodeJS.Signals[] = process.platform === 'win32' ? [] : ['SIGINT', 'SIGTERM'];
+
+function killServersOnExit(): void {
+  for (const proc of ownedServers) {
+    proc.kill('SIGKILL');
+  }
+}
+
+function onTerminationSignal(signal: NodeJS.Signals): void {
+  // Let the Inspector, Playwright or the caller handle graceful shutdown.
+  if (process.listenerCount(signal) !== 1) {
+    return;
+  }
+  // Default signal termination skips 'exit'. Clean up and restore that signal's exit status.
+  process.off(signal, onTerminationSignal);
+  killServersOnExit();
+  process.kill(process.pid, signal);
+}
+
 export async function startMobilecliServer(opts?: {
   binaryPath?: string;
   port?: number;
@@ -40,7 +62,8 @@ export async function startMobilecliServer(opts?: {
   }
 
   const verbose = !!process.env['DEBUG'];
-  const serverArgs = ['server', 'start', '--listen', `localhost:${port}`];
+  const address = `localhost:${port}`;
+  const serverArgs = ['server', 'start', '--listen', address];
   if (verbose) {
     serverArgs.push('--verbose');
   }
@@ -49,6 +72,26 @@ export async function startMobilecliServer(opts?: {
     stdio: 'pipe',
     detached: false,
   });
+  if (proc.pid !== undefined) {
+    if (ownedServers.size === 0) {
+      process.once('exit', killServersOnExit);
+      for (const signal of terminationSignals) {
+        // Check for other listeners before a once-only handler removes itself.
+        process.prependListener(signal, onTerminationSignal);
+      }
+    }
+    ownedServers.add(proc);
+    proc.once('exit', () => {
+      ownedServers.delete(proc);
+      if (ownedServers.size === 0) {
+        process.off('exit', killServersOnExit);
+        for (const signal of terminationSignals) {
+          process.off(signal, onTerminationSignal);
+        }
+      }
+    });
+  }
+
   // Always drain mobilecli's stdio: an unconsumed pipe buffer fills and then
   // blocks the server's next log write (a single large log line would hang it).
   // Forward to our stderr only when debugging (DEBUG set).
@@ -66,14 +109,18 @@ export async function startMobilecliServer(opts?: {
     spawnFailure = new Error(`Failed to start mobilecli (${binary}): ${err.message}`);
   });
 
-  const wsUrl = `ws://localhost:${port}/ws`;
+  const wsUrl = `ws://${address}/ws`;
   const deadline = Date.now() + SERVER_START_TIMEOUT;
+  let portInUse = false;
 
   while (Date.now() < deadline) {
     if (spawnFailure) {
       throw spawnFailure;
     }
-    if (await checkWebSocket(wsUrl, 1_000)) {
+    // Check before probing so a slow child can't be mistaken for another listener.
+    const childExited = proc.exitCode !== null || proc.signalCode !== null;
+    const status = await checkWebSocket(wsUrl, 1_000);
+    if (status === 'ready') {
       return {
         process: proc,
         kill: async () => {
@@ -85,16 +132,30 @@ export async function startMobilecliServer(opts?: {
         },
       };
     }
+    // A concurrent server can still become ready or stop. Only the last poll counts.
+    portInUse = childExited && status === 'listening';
     await sleep(SERVER_POLL_INTERVAL);
   }
 
   if (spawnFailure) {
     throw spawnFailure;
   }
+  if (portInUse) {
+    const command = process.platform === 'win32'
+      ? `Get-NetTCPConnection -LocalPort ${port} -State Listen`
+      : `lsof -nP -iTCP:${port} -sTCP:LISTEN`;
+    throw new Error(
+      `Cannot start mobilecli at ${address}. Port ${port} is already in use.\n` +
+        'The listener did not complete the WebSocket handshake.\n\n' +
+        `Identify the process with:\n  ${command}\n` +
+        'If a previous mobilecli server is unresponsive, stop it and retry.\n' +
+        'If another application needs this port, choose a different port in the driver URL.',
+    );
+  }
   proc.kill('SIGTERM');
   throw new Error(
-    `mobilecli server did not become ready within ${SERVER_START_TIMEOUT / 1000}s.\n` +
-      `Try starting it manually with: ${binary} server start`,
+    `mobilecli server did not become ready within ${SERVER_START_TIMEOUT / 1000}s at ${address}.\n\n` +
+      `Try starting it manually with:\n  ${binary} ${serverArgs.join(' ')}`,
   );
 }
 
@@ -104,7 +165,10 @@ export async function ensureMobilecliReachable(
   url: string,
   opts?: { autoStart?: boolean; binaryPath?: string },
 ): Promise<{ serverProcess?: ServerHandle }> {
-  if (await checkWebSocket(url, HEALTH_CHECK_TIMEOUT)) return {};
+  const status = await checkWebSocket(url, HEALTH_CHECK_TIMEOUT);
+  if (status === 'ready') {
+    return {};
+  }
 
   if (!isLocalUrl(url)) {
     throw new Error(
@@ -142,11 +206,22 @@ export async function ensureMobilecliReachable(
 
 // ─── Helpers ───────────────────────────────────────────────────
 
-function checkWebSocket(url: string, timeout: number): Promise<boolean> {
-  return new Promise<boolean>((resolve) => {
-    const ws = new WebSocket(url);
-    const timer = setTimeout(() => { ws.terminate(); resolve(false); }, timeout);
-    ws.on('open', () => { clearTimeout(timer); ws.close(); resolve(true); });
-    ws.on('error', () => { clearTimeout(timer); resolve(false); });
+type WebSocketStatus = 'ready' | 'listening' | 'unreachable';
+
+function checkWebSocket(url: string, timeout: number): Promise<WebSocketStatus> {
+  return new Promise((resolve) => {
+    let status: WebSocketStatus = 'unreachable';
+    const ws = new WebSocket(url, {
+      // Observe the existing connection even if the peer never sends a response.
+      finishRequest(request) {
+        request.once('socket', socket => {
+          socket.once('connect', () => { status = 'listening'; });
+        });
+        request.end();
+      },
+    });
+    const timer = setTimeout(() => { ws.terminate(); resolve(status); }, timeout);
+    ws.on('open', () => { clearTimeout(timer); ws.close(); resolve('ready'); });
+    ws.on('error', () => { clearTimeout(timer); resolve(status); });
   });
 }
