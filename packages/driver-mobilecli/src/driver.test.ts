@@ -686,6 +686,36 @@ test.describe('listDevices()', () => {
     expect(runCount()).toBe(2);
   });
 
+  test('a listing asked for while another is running sees devices that appeared in between', async () => {
+    const dir = mkdtempSync(join(tmpDir, 'mobilecli-fake-'));
+    const binary = join(dir, 'mobilecli');
+    const devicesFile = join(dir, 'devices.json');
+    const snapshotTakenFile = join(dir, 'snapshot-taken');
+    const listing = (ids: string[]) => JSON.stringify({
+      status: 'ok',
+      data: { devices: ids.map((id) => ({ id, name: id, platform: 'ios', type: 'simulator', state: 'online' })) },
+    });
+    // Reads the devices when it starts, like mobilecli, and reports them when it ends.
+    writeFileSync(binary, [
+      '#!/bin/sh',
+      `snapshot=$(cat '${devicesFile}')`,
+      `touch '${snapshotTakenFile}'`,
+      `sleep ${SLOW_RUN_SECONDS}`,
+      'echo "$snapshot"',
+      '',
+    ].join('\n'), { mode: 0o755 });
+    writeFileSync(devicesFile, listing(['sim-1']));
+    const driver = new MobilecliDriver({ mobilecliPath: binary });
+
+    const earlier = driver.listDevices();
+    await expect.poll(() => existsSync(snapshotTakenFile)).toBe(true);
+    writeFileSync(devicesFile, listing(['sim-1', 'sim-2']));
+    const later = driver.listDevices();
+
+    expect((await earlier).map((d) => d.id)).toEqual(['sim-1']);
+    expect((await later).map((d) => d.id)).toEqual(['sim-1', 'sim-2']);
+  });
+
   test('reports a failing mobilecli to every caller waiting on it', async () => {
     const dir = mkdtempSync(join(tmpDir, 'mobilecli-fake-'));
     const binary = join(dir, 'mobilecli');

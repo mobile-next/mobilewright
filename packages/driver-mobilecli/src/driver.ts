@@ -266,18 +266,20 @@ class MobilecliWebViewSession implements WebViewSession {
 
 const execFileAsync = promisify(execFile);
 
-// Running `mobilecli devices` calls, keyed by binary path.
-const deviceListingsInFlight = new Map<string, Promise<MobilecliDeviceEntry[]>>();
+// `mobilecli devices` runs that a caller may still join, keyed by binary path.
+const joinableDeviceListings = new Map<string, Promise<MobilecliDeviceEntry[]>>();
 
 /**
  * Run `mobilecli devices` without blocking the event loop: it takes over a second, and the
- * Inspector polls it from the process that serves its screenshots. Callers asking while a run
- * is in flight share it, so listing iOS and Android at once is one run, not two.
+ * Inspector polls it from the process that serves its screenshots. Callers asking in the same
+ * turn of the event loop share one run, so listing iOS and Android at once is one run, not two.
+ * A later caller starts its own run: joining a run already under way would report the devices
+ * from before it asked, and miss one that has just come online.
  */
 function listMobilecliDevices(binary: string): Promise<MobilecliDeviceEntry[]> {
-  const inFlight = deviceListingsInFlight.get(binary);
-  if (inFlight) {
-    return inFlight;
+  const joinable = joinableDeviceListings.get(binary);
+  if (joinable) {
+    return joinable;
   }
   debug('listing devices');
   const listing = execFileAsync(binary, ['devices'], { encoding: 'utf8' })
@@ -287,9 +289,9 @@ function listMobilecliDevices(binary: string): Promise<MobilecliDeviceEntry[]> {
         process.stderr.write(stderr);
       }
       return (JSON.parse(stdout) as MobilecliDevicesResponse).data.devices;
-    })
-    .finally(() => deviceListingsInFlight.delete(binary));
-  deviceListingsInFlight.set(binary, listing);
+    });
+  joinableDeviceListings.set(binary, listing);
+  setImmediate(() => joinableDeviceListings.delete(binary));
   return listing;
 }
 
