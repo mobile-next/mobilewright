@@ -47,6 +47,10 @@ order the [query engine](./locators) uses:
 
 `getByTestId` &gt; `getByRole` &gt; `getByLabel` &gt; `getByText`
 
+A text field is never located by the text typed into it, since that changes during a test.
+It gets its test ID, then its label (`getByRole('textfield', { name })`), then its placeholder
+(`getByPlaceholder`), and otherwise `getByRole('textfield')` with `.nth()`.
+
 If two elements resolve to the same locator, both get a **`dup`** badge — a signal
 that the locator isn't unique and you should add a `testID` (or pick a more specific
 query) before relying on it in a test.

@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import type { ViewNode } from '@mobilewright/protocol';
-import { deriveLocator, deriveElementList, locatorMatchPosition, isEditable } from './locator-derivation.js';
+import { deriveLocator, deriveLocators, deriveElementList, locatorMatchPosition, isEditable } from './locator-derivation.js';
 
 function node(overrides: Partial<ViewNode> = {}): ViewNode {
   return {
@@ -379,4 +379,83 @@ test.describe('isEditable', () => {
       expect(isEditable(node({ type }))).toBe(false);
     });
   }
+});
+
+// What a text field contains changes as soon as someone types in it, so it never identifies
+// the field: a locator recorded as { name: '27' } stopped matching after fill('20').
+test.describe('deriveLocators — text fields are not named by what they contain', () => {
+  function quantityField(overrides: Partial<ViewNode> = {}): ViewNode {
+    return node({ type: 'android.widget.EditText', text: '27', value: '27', ...overrides });
+  }
+
+  function kinds(viewNode: ViewNode): string[] {
+    return deriveLocators(viewNode).map(l => l.kind);
+  }
+
+  test('a filled field without label or hint is a bare textfield role', () => {
+    expect(deriveLocators(quantityField())).toEqual([{ kind: 'role', value: 'textfield', name: undefined }]);
+  });
+
+  test('the locator is the same before and after the field is filled', () => {
+    const before = quantityField({ placeholder: 'Quantity' });
+    const after = quantityField({ placeholder: 'Quantity', text: '20', value: '20' });
+
+    expect(deriveLocators(after)).toEqual(deriveLocators(before));
+  });
+
+  test('a label names the field', () => {
+    expect(deriveLocator(quantityField({ label: 'Quantity' }))).toEqual({ kind: 'role', value: 'textfield', name: 'Quantity' });
+  });
+
+  test('a Compose field is named by its floating label, not by the text typed next to it', () => {
+    const floatingLabel = node({ type: 'android.widget.TextView', text: 'Quantity' });
+    const field = quantityField({ children: [floatingLabel] });
+
+    expect(deriveLocator(field)).toEqual({ kind: 'role', value: 'textfield', name: 'Quantity' });
+  });
+
+  test('a hint comes before the bare role', () => {
+    expect(deriveLocators(quantityField({ placeholder: 'Quantity' }))).toEqual([
+      { kind: 'placeholder', value: 'Quantity' },
+      { kind: 'role', value: 'textfield', name: undefined },
+    ]);
+  });
+
+  test('a label that only repeats the hint gives way to the hint', () => {
+    expect(kinds(quantityField({ label: 'Quantity', placeholder: 'Quantity' }))).toEqual(['placeholder', 'role', 'label']);
+  });
+
+  test('a test ID still comes first', () => {
+    expect(kinds(quantityField({ resourceId: 'com.example:id/quantity', label: 'Quantity', placeholder: 'Amount' }))).toEqual(['testId', 'role', 'label', 'placeholder']);
+  });
+
+  test('an iOS field that reports only a value is a bare textfield role', () => {
+    expect(deriveLocators(node({ type: 'XCUIElementTypeTextField', value: 'alice@example.com' }))).toEqual([{ kind: 'role', value: 'textfield', name: undefined }]);
+  });
+
+  test('text that is not a field keeps its text locator', () => {
+    expect(kinds(node({ type: 'android.widget.TextView', text: '27' }))).toContain('text');
+  });
+
+  test('the bare role counts every text field on screen, labelled or not', () => {
+    const labelled = quantityField({ label: 'Name' });
+    const unlabelled = quantityField();
+    const [, second] = deriveElementList([labelled, unlabelled]);
+
+    expect(locatorMatchPosition([labelled, unlabelled], unlabelled, second.locator!)).toEqual({ index: 1, count: 2 });
+  });
+
+  test('a placeholder locator finds its field', () => {
+    const email = quantityField({ placeholder: 'Email' });
+    const emailAddress = quantityField({ placeholder: 'Email address' });
+
+    expect(locatorMatchPosition([email, emailAddress], email, { kind: 'placeholder', value: 'Email' })).toEqual({ index: 0, count: 1 });
+  });
+
+  test('duplicate test IDs are not replaced by a bare role, which matches every field', () => {
+    const first = quantityField({ identifier: SHARED_TEST_ID });
+    const second = quantityField({ identifier: SHARED_TEST_ID, label: 'Other' });
+
+    expect(primaryKinds([first, second])).toEqual(['testId', 'testId']);
+  });
 });

@@ -57,6 +57,7 @@ await screen.getByRole('button', { name: 'Sign in' }).tap();
 ```
 
 Locators follow the Inspector's priority (`getByTestId` > `getByRole` > `getByLabel` > `getByText`).
+A text field is located by its test ID, label or placeholder, never by the text typed into it.
 When a locator matches more than one element, codegen adds `.nth()` so the test taps the
 same one. Where no element has a usable locator, the click is
 recorded by coordinates:

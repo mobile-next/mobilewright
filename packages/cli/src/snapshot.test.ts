@@ -50,3 +50,20 @@ test('lineFor renders a bare container that the snapshot itself would skip', () 
   expect(lines.map((l) => l.ref)).not.toContain('e1');
   expect(formatSnapshot([lineFor(loginScreen[0], 'e1')])).toBe('- listitem [ref=e1]');
 });
+
+// Text fields are not located by what they contain, so two of them without a test ID or label
+// share a locator; the ref must still say which one it is, or the recorded code fills the first.
+test('two text fields that share a locator are told apart by position', () => {
+  const field = (text: string, placeholder?: string): ViewNode => ({
+    type: 'android.widget.EditText', text, placeholder, isVisible: true, isEnabled: true, bounds: { x: 0, y: 0, width: 10, height: 10 }, children: [],
+  });
+  const { refs } = renderSnapshot([field('27'), field('42'), field('a', 'Email'), field('b', 'Email'), field('c', 'Phone')]);
+
+  expect(Object.values(refs).map((ref) => ref.locator)).toEqual([
+    'screen.getByRole(\'textfield\').nth(0)',
+    'screen.getByRole(\'textfield\').nth(1)',
+    'screen.getByPlaceholder(\'Email\').nth(0)',
+    'screen.getByPlaceholder(\'Email\').nth(1)',
+    'screen.getByPlaceholder(\'Phone\')',
+  ]);
+});

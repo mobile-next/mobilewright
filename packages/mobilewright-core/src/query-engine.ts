@@ -261,7 +261,7 @@ export function accessibleName(node: ViewNode): string {
  * A node's label. A text field without one is labelled by its children, which is
  * where a Jetpack Compose TextField keeps its floating label.
  */
-function labelOf(node: ViewNode): string | undefined {
+export function labelOf(node: ViewNode): string | undefined {
   if (node.label || !matchesRole(node, 'textfield')) {
     return node.label;
   }

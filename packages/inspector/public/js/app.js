@@ -27,6 +27,7 @@ function locatorLabel(locator) {
       : `getByRole('${escQ(locator.value)}')`
   }
   if (locator.kind === 'label') return `getByLabel('${escQ(locator.value)}')`
+  if (locator.kind === 'placeholder') return `getByPlaceholder('${escQ(locator.value)}')`
   if (locator.kind === 'text') return `getByText('${escQ(locator.value)}')`
   return ''
 }

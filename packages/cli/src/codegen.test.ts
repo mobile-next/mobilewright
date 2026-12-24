@@ -36,3 +36,9 @@ test('find flags render as the same chained locator a test would write', () => {
   expect(locatorForStrategy(buildStrategy({ role: 'listitem', hasText: 'Milk', last: true }))).toBe('screen.getByRole(\'listitem\').filter({ hasText: \'Milk\' }).last()');
   expect(locatorForStrategy(buildStrategy({ role: 'button', text: 'Go', nth: '2' }))).toBe('screen.getByText(\'Go\').and(screen.getByRole(\'button\')).nth(2)');
 });
+
+// What a text field contains changes when someone types in it, so it never identifies the field.
+test('a text field is never located by the text typed into it', () => {
+  expect(locatorForNode(node({ type: 'android.widget.EditText', text: '27', placeholder: 'Quantity' }))).toBe('screen.getByPlaceholder(\'Quantity\')');
+  expect(locatorForNode(node({ type: 'android.widget.EditText', text: '27' }))).toBe('screen.getByRole(\'textfield\')');
+});

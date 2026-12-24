@@ -78,7 +78,9 @@ shows containment. Roles are the same semantic roles used by
 [`getByRole()`](../guides/locators.md).
 
 The `Ran Mobilewright code` line is the exact call a test would make for the element
-you targeted: test ID first, then role and name, then label, text or placeholder.
+you targeted: test ID first, then role and name, then label, text or placeholder. A text
+field is never located by the text typed into it: without a test ID or label it is located by
+its placeholder or as `getByRole('textfield')`, with `.nth()` when several match.
 Collect these lines and you have a test.
 
 ## Agent skill
