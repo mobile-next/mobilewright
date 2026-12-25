@@ -1,5 +1,7 @@
 // Shared Mobilewright Inspector frontend, used by inspect.js and codegen.js. No framework, no build step.
 
+import { waitForCaptureFromNow } from './fresh-capture.js'
+
 // ---- Pure locator utilities ----
 
 const DEFAULT_HIDDEN_TESTIDS = new Set(['android:id/content'])
@@ -78,6 +80,7 @@ export class ScreenshotPane {
   #rectByIndex = new Map()
   #showAllHighlights
   #hoverRect = null
+  #onLayoutChangeCb = null
 
   // showAllHighlights: false draws no element boxes, only the one passed to showHoverBox (codegen).
   constructor({ showAllHighlights = true } = {}) {
@@ -94,14 +97,14 @@ export class ScreenshotPane {
   onElementClick(cb) { this.#onClickCb = cb }
 
   // Report clicks / pointer moves on the screenshot as integer device coordinates (logical points, not image pixels).
-  // The third argument is whether Shift was held.
   onScreenTap(cb) {
-    this.#img.addEventListener('click', e => cb(...this.#devicePointOf(e), e.shiftKey))
+    this.#img.addEventListener('click', e => cb(...this.#devicePointOf(e)))
   }
 
+  // Reports (null, null) when the pointer leaves the screenshot.
   onScreenHover(cb) {
-    this.#img.addEventListener('mousemove', e => cb(...this.#devicePointOf(e), e.shiftKey))
-    this.#img.addEventListener('mouseleave', () => cb(null, null, false))
+    this.#img.addEventListener('mousemove', e => cb(...this.#devicePointOf(e)))
+    this.#img.addEventListener('mouseleave', () => cb(null, null))
   }
 
   // The smallest visible element under (x, y) that passes `accepts`, or null.
@@ -133,6 +136,27 @@ export class ScreenshotPane {
     this.#hoverRect = rect
     this.#overlay.appendChild(rect)
   }
+
+  // Where device-coordinate bounds sit on the page, in CSS pixels relative to the screenshot container:
+  // the inverse of #devicePointOf. Null while no screenshot is shown.
+  containerBoxOf({ x, y, width, height }) {
+    const logicalWidth = this.#logicalWidth || this.#img.naturalWidth
+    const logicalHeight = this.#logicalHeight || this.#img.naturalHeight
+    if (this.#img.hidden || !logicalWidth || !logicalHeight) {
+      return null
+    }
+    const scaleX = this.#img.offsetWidth / logicalWidth
+    const scaleY = this.#img.offsetHeight / logicalHeight
+    return {
+      left: this.#img.offsetLeft + x * scaleX,
+      top: this.#img.offsetTop + y * scaleY,
+      width: width * scaleX,
+      height: height * scaleY,
+    }
+  }
+
+  // Fires whenever the screenshot is resized on the page (pane resize, a new image size).
+  onLayoutChange(cb) { this.#onLayoutChangeCb = cb }
 
   #devicePointOf(e) {
     const box = this.#img.getBoundingClientRect()
@@ -238,6 +262,7 @@ export class ScreenshotPane {
     this.#overlay.setAttribute('width', this.#img.offsetWidth)
     this.#overlay.setAttribute('height', this.#img.offsetHeight)
     this.#overlay.setAttribute('viewBox', `0 0 ${vw} ${vh}`)
+    this.#onLayoutChangeCb?.()
   }
 }
 
@@ -564,6 +589,11 @@ export class Inspector {
   #shownEtag = null
   #tickInFlight = false
   #refreshInFlight = false
+  // The refresh in flight, how many were started, and the number of the last one that showed a capture:
+  // together they tell whether the screen shown was captured after a given moment.
+  #refreshPromise = null
+  #refreshesStarted = 0
+  #lastSucceededRefresh = 0
   #connectInFlight = false
   #consecutiveErrors = 0
   static #MAX_CONSECUTIVE_ERRORS = 3
@@ -582,18 +612,21 @@ export class Inspector {
   #statusBar = document.getElementById('status-bar')
 
   #onActiveDeviceChangeCb
+  #onElementsChangeCb
   #isContinuousRefresh
 
   // Panes are injectable so pages without an element list (codegen) can pass no-op stand-ins.
   // onActiveDeviceChange(device | null) fires whenever the active device may have changed; it must be idempotent.
+  // onElementsChange(elements) fires whenever the element list is replaced, including with [] on disconnect.
   // continuousRefresh: request the next screenshot as soon as the previous one arrives, forever,
   // for pages without the refresh controls (codegen).
-  constructor({ screenshotPane = new ScreenshotPane(), elementsPane = new ElementsPane(), detailPane = new DetailPane(), onActiveDeviceChange = null, continuousRefresh = false } = {}) {
+  constructor({ screenshotPane = new ScreenshotPane(), elementsPane = new ElementsPane(), detailPane = new DetailPane(), onActiveDeviceChange = null, onElementsChange = null, continuousRefresh = false } = {}) {
     this.#isContinuousRefresh = continuousRefresh
     this.#screenshotPane = screenshotPane
     this.#elementsPane = elementsPane
     this.#detailPane = detailPane
     this.#onActiveDeviceChangeCb = onActiveDeviceChange
+    this.#onElementsChangeCb = onElementsChange
     this.#screenshotPane.onElementClick(i => this.#selectElement(i))
     this.#elementsPane.onElementClick(i => this.#selectElement(i))
     this.#elementsPane.onToggleHidden(i => this.#toggleHidden(i))
@@ -619,7 +652,25 @@ export class Inspector {
   async refresh() {
     if (!this.#state.activeId) return
     if (this.#refreshInFlight) return
+    this.#refreshPromise = this.#runRefresh()
+    await this.#refreshPromise
+  }
+
+  // refresh() returns at once while an earlier capture is in flight, and that capture may predate
+  // an action just performed. This waits for a capture requested from now on; false if none came.
+  refreshFromNow() {
+    return waitForCaptureFromNow({
+      started: () => this.#refreshesStarted,
+      lastSucceeded: () => this.#lastSucceededRefresh,
+      inFlight: () => (this.#refreshInFlight ? this.#refreshPromise : null),
+      refresh: () => this.refresh(),
+      isActive: () => Boolean(this.#state.activeId),
+    })
+  }
+
+  async #runRefresh() {
     this.#refreshInFlight = true
+    const refreshNumber = ++this.#refreshesStarted
     this.#setRefreshButtonDisabled(true)
 
     try {
@@ -634,6 +685,7 @@ export class Inspector {
         // Still reset the status, which may show an earlier failed refresh.
         this.#setStatus(`${this.#state.elements.length} elements`)
         this.#consecutiveErrors = 0
+        this.#lastSucceededRefresh = refreshNumber
         return
       }
       this.#setStatus('Loading...', 'loading')
@@ -649,6 +701,7 @@ export class Inspector {
         this.#screenshotPane.showPlaceholder('Device disconnected', 'Select a device to continue')
         this.#elementsPane.render([], new Set())
         this.#screenshotPane.renderHighlights([], new Set(), null)
+        this.#onElementsChangeCb?.([])
         this.#setStatus('Device disconnected', 'error')
         this.#renderDevicePicker()
         return
@@ -677,9 +730,11 @@ export class Inspector {
       this.#screenshotPane.showScreenshot(data.screenshot, this.#state.logicalWidth, this.#state.logicalHeight, data.screen?.scale ?? 0)
       this.#elementsPane.render(this.#state.elements, this.#state.hiddenIndices)
       this.#screenshotPane.renderHighlights(this.#state.elements, this.#state.hiddenIndices, null)
+      this.#onElementsChangeCb?.(this.#state.elements)
       this.#setStatus(`${this.#state.elements.length} elements`)
       this.#shownEtag = data.etag ?? null
       this.#consecutiveErrors = 0
+      this.#lastSucceededRefresh = refreshNumber
     } catch (err) {
       this.#consecutiveErrors++
       this.#setStatus('Refresh failed: ' + err.message, 'error')
@@ -723,6 +778,7 @@ export class Inspector {
       this.#state.selectedIndex = null
       this.#state.hiddenIndices = new Set()
       this.#elementsPane.render([], new Set())
+      this.#onElementsChangeCb?.([])
       this.#screenshotPane.showPlaceholder('Device disconnected', 'Select a device to continue')
       this.#setStatus('Device disconnected', 'error')
     }

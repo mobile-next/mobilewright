@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 // @ts-expect-error: plain browser module without type declarations
-import { insertBeforeBodyEnd } from '../public/js/codegen-source.js';
+import { insertBeforeBodyEnd, replaceLastBodyLine } from '../public/js/codegen-source.js';
 
 const TEST_END = '});';
 const LIBRARY_END = 'await device.close();';
@@ -109,4 +109,55 @@ const { screen } = device;
 await screen.getByText('Menu').tap();
 await device.close();
 `);
+});
+
+// A fill taps the field itself, so it takes the place of a tap recorded just before it.
+const TAP_EMAIL = 'await screen.getByTestId(\'email\').tap();';
+const FILL_EMAIL = 'await screen.getByTestId(\'email\').fill(\'a@b.co\');';
+
+test('a fill replaces the tap recorded just before it in a test', () => {
+  const withTap = recordIntoTest(recordIntoTest(EMPTY_TEST, TAP_MENU), TAP_EMAIL);
+
+  const result = replaceLastBodyLine(withTap, TEST_END, `  ${TAP_EMAIL}`, `  ${FILL_EMAIL}`);
+
+  expect(result).toBe(`import { test, expect } from '@mobilewright/test';
+
+test('test', async ({ device, screen }) => {
+  await screen.getByText('Menu').tap();
+  await screen.getByTestId('email').fill('a@b.co');
+});
+`);
+});
+
+test('a fill replaces the tap recorded just before it in a library script', () => {
+  const emptyLibrary = `const device = await ios.launch();\n\n${LIBRARY_END}\n`;
+  const withTap = recordIntoLibrary(emptyLibrary, TAP_EMAIL);
+
+  const result = replaceLastBodyLine(withTap, LIBRARY_END, TAP_EMAIL, FILL_EMAIL);
+
+  expect(result).toBe(`const device = await ios.launch();\n\n${FILL_EMAIL}\n${LIBRARY_END}\n`);
+});
+
+test('the tap is kept when another line was added after it', () => {
+  const withTapThenMenu = recordIntoTest(recordIntoTest(EMPTY_TEST, TAP_EMAIL), TAP_MENU);
+
+  expect(replaceLastBodyLine(withTapThenMenu, TEST_END, `  ${TAP_EMAIL}`, `  ${FILL_EMAIL}`)).toBeNull();
+});
+
+test('the tap is kept when it was edited by hand', () => {
+  const edited = recordIntoTest(EMPTY_TEST, `${TAP_EMAIL} // focus`);
+
+  expect(replaceLastBodyLine(edited, TEST_END, `  ${TAP_EMAIL}`, `  ${FILL_EMAIL}`)).toBeNull();
+});
+
+test('the tap is kept when the line only ends with it', () => {
+  const longer = recordIntoTest(EMPTY_TEST, `if (ok) ${TAP_EMAIL}`);
+
+  expect(replaceLastBodyLine(longer, TEST_END, TAP_EMAIL, FILL_EMAIL)).toBeNull();
+});
+
+test('the tap is kept when the closing line of the test is gone', () => {
+  const withoutEnd = `test('test', async ({ screen }) => {\n  ${TAP_EMAIL}\n`;
+
+  expect(replaceLastBodyLine(withoutEnd, TEST_END, `  ${TAP_EMAIL}`, `  ${FILL_EMAIL}`)).toBeNull();
 });
