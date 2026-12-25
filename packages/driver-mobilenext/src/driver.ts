@@ -27,8 +27,9 @@ import type {
   SwipeOptions,
   TestObserver,
   ViewNode,
+  WebViewBridge,
 } from '@mobilewright/protocol';
-import { gestureSequenceToTapActions, parseOsVersion } from '@mobilewright/protocol';
+import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { FleetApiClient, type DeviceFilter } from './fleet-api.js';
 import { MobileNextTestObserver, type MobileNextTestResultConfig } from './observer.js';
@@ -579,6 +580,14 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       });
     }
     return this.fleetSessionPromise;
+  }
+
+  // ─── WebView ────────────────────────────────────────────────
+
+  // Cloud devices run the mobilecli agent, and the cloud forwards every device.*
+  // call to it, so webviews are driven the same way as on a local device.
+  get webViewBridge(): WebViewBridge {
+    return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
   }
 
   // ─── Helpers ────────────────────────────────────────────────
