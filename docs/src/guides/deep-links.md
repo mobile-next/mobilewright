@@ -162,7 +162,7 @@ await device.openUrl('myapp://products/42?variant=blue&size=M');
 
 ## Verifying that a link opens the right app
 
-Use `device.getForegroundApp()` to assert which app is in the foreground after opening a URL.
+Use `device.getForegroundApp()` with [`expect.poll`](./assertions.md#polling) to assert which app is in the foreground after opening a URL. `openUrl()` can return before the app comes to the front.
 
 <Tabs>
   <TabItem value="ios" label="iOS">
@@ -170,8 +170,7 @@ Use `device.getForegroundApp()` to assert which app is in the foreground after o
 ```typescript
 test('https link opens Safari when app is not installed', async ({ device }) => {
   await device.openUrl('https://example.com');
-  const app = await device.getForegroundApp();
-  expect(app.bundleId).toBe('com.apple.mobilesafari');
+  await expect.poll(async () => (await device.getForegroundApp()).bundleId).toBe('com.apple.mobilesafari');
 });
 ```
 
@@ -181,8 +180,7 @@ test('https link opens Safari when app is not installed', async ({ device }) => 
 ```typescript
 test('https link opens Chrome when app is not installed', async ({ device }) => {
   await device.openUrl('https://example.com');
-  const app = await device.getForegroundApp();
-  expect(app.bundleId).toBe('com.android.chrome');
+  await expect.poll(async () => (await device.getForegroundApp()).bundleId).toBe('com.android.chrome');
 });
 ```
 
