@@ -103,6 +103,7 @@ Read [AGENTS.md](AGENTS.md) for package responsibilities, code rules, and verifi
 
 - Branch prefixes: `fix/`, `feat/`, `docs/`, `chore/`, `refactor/`, `test/`, or `ci/`.
 - PR titles and commits use Conventional Commits, for example `fix(core): fill() clears secure text fields on iOS`. Describe the user-visible outcome rather than an implementation detail such as "add null check."
+- Sign every commit with a GPG or SSH key so it shows as **Verified** on GitHub. See GitHub's guide to [signing commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits). Sign existing unsigned commits with `git rebase --exec 'git commit --amend --no-edit -S' origin/main`, then force-push the branch.
 - Keep **Allow edits by maintainers** enabled where available.
 - Use the [PR template](.github/pull_request_template.md). Include `Fixes #123` only when the PR resolves that issue; use a related-issue link otherwise, or omit it when no issue is required.
 - Under **Problem**, explain what fails and when. Under **Solution**, explain the resulting behavior, relevant tradeoffs, and any new API, option, or environment variable. Under **Evidence**, give observed verification results, device details where applicable, and any remaining gaps. Include inspected, sanitized before/after screenshots for inspector or report UI changes.
