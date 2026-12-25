@@ -41,6 +41,8 @@ const COPIED_FEEDBACK_MS = 1500
 const ERROR_TOAST_MS = 5000
 
 const SCREEN_UNREAD_ERROR = 'Fill skipped: could not read the screen'
+const SCREEN_CHANGED_ERROR = 'Fill skipped: the screen changed before it could run'
+const FIELD_GONE_ERROR = 'Fill skipped: the text field is no longer on screen'
 
 const GESTURE_NAMES = { tap: 'Tap', doubleTap: 'Double tap', longPress: 'Long press' }
 
@@ -305,7 +307,8 @@ class Recorder {
     const text = this.#inlineInput.value
     this.#isInlineSubmitted = true
     const isReady = await ready
-    // Closed meanwhile (the field left the screen, Escape, a click elsewhere), or opened for another field.
+    // Closed meanwhile, or opened for another field. Escape and a click elsewhere are the user's
+    // choice; a lost field or a device switch has already said that the fill was skipped.
     if (!isReady || this.#inlineReady !== ready) {
       return
     }
@@ -326,6 +329,16 @@ class Recorder {
     this.#inlineInput.hidden = true
   }
 
+  // Closes the box because its fill can no longer run. Says so when Enter was already pressed:
+  // the typed text is lost, and unlike Escape or a click elsewhere the user did not choose that.
+  #dropInlineFill(message) {
+    const isFillDropped = this.#isInlineSubmitted
+    this.#closeInlineFill()
+    if (isFillDropped) {
+      this.#showError(message)
+    }
+  }
+
   #positionInlineFill() {
     if (!this.#inlineElement) {
       return
@@ -341,16 +354,20 @@ class Recorder {
   }
 
   // Every new capture: keep the open box on its field, which the keyboard may have moved,
-  // and close it once the field cannot be found again.
+  // and close it once the field cannot be found again. A tap on a field that is gone is no
+  // longer one a fill may replace, with or without a box open.
   #followElements(elements) {
     this.#elements = elements
+    if (this.#pendingTap && !findSameField(this.#pendingTap.field, elements, locatorCode)) {
+      this.#pendingTap = null
+    }
     if (!this.#inlineField) {
       return
     }
     const el = findSameField(this.#inlineField, elements, locatorCode)
     if (!el) {
       this.#pendingTap = null
-      this.#closeInlineFill()
+      this.#dropInlineFill(FIELD_GONE_ERROR)
       return
     }
     this.#inlineElement = el
@@ -364,7 +381,7 @@ class Recorder {
     this.#deviceId = deviceId
     this.#deviceChanges++
     this.#pendingTap = null
-    this.#closeInlineFill()
+    this.#dropInlineFill(SCREEN_CHANGED_ERROR)
     // A field picked on the previous device must not be filled on this one.
     this.#fillElement = null
     if (this.#fillForm.matches(':popover-open')) {
@@ -447,13 +464,13 @@ class Recorder {
     const isScreenCurrent = await previousAction
     // Meanwhile the device was switched or another action started: this fill was aimed at a screen that is gone.
     if (deviceChanges !== this.#deviceChanges || previousAction !== this.#lastAction) {
-      this.#showError('Fill skipped: the screen changed before it could run')
+      this.#showError(SCREEN_CHANGED_ERROR)
       return
     }
     const isScreenRead = isScreenCurrent || await this.#inspector.refreshFromNow()
     // Checked first: a tap started meanwhile is not this fill's to forget.
     if (deviceChanges !== this.#deviceChanges || previousAction !== this.#lastAction) {
-      this.#showError('Fill skipped: the screen changed before it could run')
+      this.#showError(SCREEN_CHANGED_ERROR)
       return
     }
     if (!isScreenRead) {
@@ -467,7 +484,7 @@ class Recorder {
     const current = findSameField(field, this.#elements, locatorCode)
     if (!current) {
       this.#pendingTap = null
-      this.#showError('Fill skipped: the text field is no longer on screen')
+      this.#showError(FIELD_GONE_ERROR)
       return
     }
     const code = `await screen.${locatorCode(current)}.fill('${escQ(text)}');`
