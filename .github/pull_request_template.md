@@ -31,5 +31,6 @@ Follow CONTRIBUTING.md#scope-and-approval. Features, new public APIs, intentiona
 - [ ] Required checks pass; any blocked checks or baseline failures are documented (see CONTRIBUTING.md#verification)
 - [ ] Bug fix includes a regression test and observed before/after results, or a verification blocker is documented
 - [ ] User-facing behavior change includes docs
+- [ ] Every commit is signed and shows as Verified
 - [ ] One concern only: no unrelated refactors, formatting or dependency bumps
 - [ ] `package-lock.json` regenerated if dependencies changed
