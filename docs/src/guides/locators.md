@@ -1,6 +1,7 @@
 ---
 sidebar_position: 8
 title: Locators
+description: "How Mobilewright locators work on Android and iOS: which native property each getBy locator reads, and how native classes map to roles for getByRole."
 ---
 
 # Locators
@@ -9,6 +10,16 @@ title: Locators
 even though each platform names its native classes differently. Mobilewright does
 this by normalizing the native type reported by the device and mapping it to a
 semantic **role**.
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/2i3WkMaOJRs"
+  title="Locators in Mobilewright: getByRole, getByText, getByTestId, getByLabel"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
 
 ## Where each locator looks
 

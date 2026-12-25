@@ -1,4 +1,4 @@
-Prepare a mobilewright release by updating CHANGELOG.md with the next patch version.
+Prepare a mobilewright release by updating CHANGELOG.md with the next minor version.
 
 ## Steps
 
@@ -12,8 +12,8 @@ Prepare a mobilewright release by updating CHANGELOG.md with the next patch vers
 
 ### 2. Compute next version
 
-- Strip the `v` prefix from the latest tag, split on `.`, increment the patch segment by 1
-- Example: `v0.0.35` → `0.0.36`
+- Strip the `v` prefix from the latest tag, split on `.`, increment the minor segment by 1 and reset patch to 0
+- Example: `v1.1.0` → `1.2.0`, `v1.0.2` → `1.1.0`
 
 ### 3. Collect changes since last tag
 
@@ -34,7 +34,7 @@ Prepare a mobilewright release by updating CHANGELOG.md with the next patch vers
 Use the existing CHANGELOG.md format:
 
 ```
-## [0.0.36] (YYYY-MM-DD)
+## [1.2.0] (YYYY-MM-DD)
 * Feat: description ([#NNN](https://github.com/mobile-next/mobilewright/pull/NNN))
 * Fix: description ([#NNN](https://github.com/mobile-next/mobilewright/pull/NNN)), thanks to [@login](https://github.com/login)
 ```

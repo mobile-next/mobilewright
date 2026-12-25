@@ -1,6 +1,7 @@
 ---
 sidebar_position: 9
 title: Dialogs
+description: "Handle alerts and permission prompts in Mobilewright with screen.on('dialog'), like in Playwright: accept or dismiss them, and reset permissions."
 ---
 
 # Dialogs
@@ -15,6 +16,16 @@ screen.on('dialog', async (dialog) => {
 
 await screen.getByText('Find nearby stores').tap();  // the location prompt is accepted on the way
 ```
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/j7yi92PHBX8"
+  title="Handling dialogs in Mobilewright with screen.on('dialog')"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
 
 ## How it works
 
@@ -31,7 +42,15 @@ Mobilewright reads the screen many times a second while an action or `expect()` 
 |---|---|
 | `dialog.accept(promptText?)` | Presses the positive button: OK, Allow, While using the app. For a prompt, types `promptText` into its text field first. |
 | `dialog.dismiss()` | Presses the negative button: Cancel, Don't Allow. On a single-button alert, presses that button. |
-| `dialog.tap(name)` | Presses the button with this caption, ignoring case. |
+| `dialog.tap(name)` | Presses the button with this caption, ignoring case. `name` can also be a regular expression: it presses the first button, in on-screen order, whose caption matches. |
+
+A string has to be the whole caption. A regular expression can match part of it, and is case-sensitive unless it has the `i` flag:
+
+```typescript
+screen.on('dialog', async (dialog) => {
+  await dialog.tap(/^allow/i);  // Allow While Using App, or ALLOW
+});
+```
 
 ## Reading
 

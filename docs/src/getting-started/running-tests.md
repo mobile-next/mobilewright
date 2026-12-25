@@ -1,6 +1,6 @@
 ---
 title: Running Tests
-description: How to run Mobilewright tests with npx mobilewright test.
+description: "Run Mobilewright tests with npx mobilewright test: filter by file, name or project, set workers, retries and reporters, and check exit codes."
 sidebar:
   order: 2
 ---

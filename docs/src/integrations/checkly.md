@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-checkly
 sidebar_position: 2
 title: Checkly
+description: "Upload Mobilewright test results to Checkly: add its Playwright reporter to mobilewright.config.ts, set credentials, and view results in Test Sessions."
 ---
 
 # Checkly

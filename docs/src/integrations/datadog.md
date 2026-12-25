@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-datadog
 sidebar_position: 1
 title: Datadog
+description: Send Mobilewright test results to Datadog Test Optimization with the JUnit reporter and the Datadog CI tool, and track flaky tests and duration trends.
 ---
 
 # Datadog

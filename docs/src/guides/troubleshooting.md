@@ -1,6 +1,7 @@
 ---
 sidebar_position: 5
 title: Troubleshooting
+description: "Fix Mobilewright setup problems: run mobilewright doctor to check Node.js, Xcode, the Android SDK and devices, and turn on DEBUG logging."
 ---
 
 # Troubleshooting

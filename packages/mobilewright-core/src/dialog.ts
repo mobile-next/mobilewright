@@ -43,6 +43,20 @@ function matchesId(node: ViewNode, pattern: RegExp | string): boolean {
   return typeof pattern === 'string' ? node.identifier === pattern : pattern.test(node.identifier);
 }
 
+// A string is the whole caption, ignoring case: buttons may render upper-cased. A regexp keeps its own flags.
+function captionMatcher(name: string | RegExp): (caption: string) => boolean {
+  if (name instanceof RegExp) {
+    // a copy, rewound before each test, so a /g or /y regexp gives the same answer for every button and every call
+    const pattern = new RegExp(name);
+    return (caption) => {
+      pattern.lastIndex = 0;
+      return pattern.test(caption);
+    };
+  }
+  const wanted = name.toLowerCase();
+  return (caption) => caption.toLowerCase() === wanted;
+}
+
 export class Dialog {
   constructor(
     private readonly driver: MobilewrightDriver,
@@ -99,12 +113,17 @@ export class Dialog {
     await this.tapNode(this.requireButton(this.dismissButton, 'dismiss'));
   }
 
-  /** Press the button whose caption matches `name` (case-insensitive, buttons may render upper-cased). */
-  async tap(name: string): Promise<void> {
-    const wanted = name.toLowerCase();
-    const button = this.buttonNodes.find((node) => textOf(node).toLowerCase() === wanted);
+  /**
+   * Press a button by its caption. A string must equal the whole caption, ignoring case
+   * (buttons may render upper-cased). A regexp presses the first button, in on-screen order,
+   * whose caption it matches, with its own flags: `/^allow/i`.
+   */
+  async tap(name: string | RegExp): Promise<void> {
+    const matches = captionMatcher(name);
+    const button = this.buttonNodes.find((node) => matches(textOf(node)));
     if (!button) {
-      throw new Error(`Dialog has no button "${name}". Buttons: ${JSON.stringify(this.buttons())}`);
+      const wanted = name instanceof RegExp ? String(name) : `"${name}"`;
+      throw new Error(`Dialog has no button ${wanted}. Buttons: ${JSON.stringify(this.buttons())}`);
     }
     await this.tapNode(button);
   }

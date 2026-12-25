@@ -1,6 +1,6 @@
 ---
 title: Parallelism
-description: Run tests across multiple devices in parallel.
+description: "Run Mobilewright tests in parallel, one worker per device: fullyParallel, per-file and serial modes, test file order, and how the device pool works."
 sidebar:
   order: 1
 ---

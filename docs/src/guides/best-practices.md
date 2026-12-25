@@ -1,5 +1,6 @@
 ---
 title: Best Practices
+description: "Run Mobilewright in CI fast and reliably: build the app in its own job, test cloud devices from Ubuntu, shard local simulators, add workers for cloud."
 ---
 
 # Best Practices

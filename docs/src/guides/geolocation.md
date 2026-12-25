@@ -1,6 +1,7 @@
 ---
 sidebar_position: 10
 title: Geolocation
+description: "Fake the GPS location in Mobilewright tests with device.setGeolocation(): set it before your app launches, move it mid-test, and clear it after."
 ---
 
 # Geolocation
@@ -18,6 +19,16 @@ await device.setGeolocation(null);
 ```
 
 Latitude must be between -90 and 90, longitude between -180 and 180. Out-of-range values throw before anything is sent to the device.
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/WT7ipfFKPk8"
+  title="Setting the device location in Mobilewright with device.setGeolocation"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
 
 ## Try it: the maps app
 

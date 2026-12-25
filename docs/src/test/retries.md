@@ -1,6 +1,6 @@
 ---
 title: Retries
-description: Automatically retry failing tests.
+description: "Retry failing Mobilewright tests: set retries in the config or CLI, reuse the same device, detect retries in test code, and find flaky tests."
 sidebar:
   order: 3
 ---

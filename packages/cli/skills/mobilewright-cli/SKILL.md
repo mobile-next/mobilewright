@@ -50,6 +50,7 @@ a Mobilewright test makes.
 mobilewright-cli devices
 mobilewright-cli --device Pixel_9_Pro launch com.example.app   # remembered for later commands
 mobilewright-cli apps
+mobilewright-cli foreground             # bundle id, name, version and activity of the app on screen
 mobilewright-cli app-install ./app.apk
 mobilewright-cli app-install ./app.ipa
 mobilewright-cli launch com.example.app
@@ -57,6 +58,10 @@ mobilewright-cli terminate com.example.app
 mobilewright-cli url myapp://checkout/42
 mobilewright-cli fold half-open        # foldables: folded, half-open, open, or 0-180 degrees
 ```
+
+To find an app's bundle id (iOS) or package name (Android), open the app and run
+`foreground`; with `--json` it is `result.bundleId`. If the device cannot report the
+foreground app, look it up in `apps`.
 
 ### Reading the screen
 

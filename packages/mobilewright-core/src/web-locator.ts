@@ -225,9 +225,11 @@ export class MobileWebViewLocator {
     return result;
   }
 
-  // Wait for the element to be visible, then return a value read from it.
+  // Wait for the element to be attached (Playwright's value readers do not
+  // require visibility: an empty <span> or a display:none node is still
+  // readable), then return a value read from it.
   private async readFromFirst<T>(valueExpr: string, opts?: { timeout?: number }): Promise<T> {
-    await this.pollUntilVisible(opts?.timeout ?? DEFAULT_TIMEOUT);
+    await this.pollUntilAttached(opts?.timeout ?? DEFAULT_TIMEOUT);
     return this.evalOnFirst<T>(`return ${valueExpr};`);
   }
 
@@ -261,12 +263,12 @@ export class MobileWebViewLocator {
     return this.child(getByTestIdSelector(TEST_ID_ATTR, testId));
   }
 
-  getByAltText(text: string | RegExp): MobileWebViewLocator {
-    return this.child(getByAltTextSelector(text));
+  getByAltText(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.child(getByAltTextSelector(text, { exact: opts?.exact }));
   }
 
-  getByTitle(text: string | RegExp): MobileWebViewLocator {
-    return this.child(getByTitleSelector(text));
+  getByTitle(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.child(getByTitleSelector(text, { exact: opts?.exact }));
   }
 
   // ─── Frames ──────────────────────────────────────────────────
@@ -549,6 +551,18 @@ export class MobileWebViewLocator {
     );
   }
 
+  // Wait until the selector resolves to an element (strict mode still applies).
+  // The injected querySelector yields undefined, not null, for a miss.
+  private async pollUntilAttached(timeout: number): Promise<void> {
+    const js = `Boolean(${this.firstEl()})`;
+    await retryUntil(
+      () => this.pollBoolean(js, 0, 'attached'),
+      (attached) => attached,
+      timeout,
+      'MobileWebViewLocator: timed out waiting for element to be attached',
+    );
+  }
+
   private async pollUntilVisible(timeout: number): Promise<void> {
     await retryUntil(
       () => this.isVisible({ timeout: 0 }),
@@ -670,12 +684,12 @@ export class MobileWebViewFrameLocator {
     return this.content.getByTestId(testId);
   }
 
-  getByAltText(text: string | RegExp): MobileWebViewLocator {
-    return this.content.getByAltText(text);
+  getByAltText(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.content.getByAltText(text, opts);
   }
 
-  getByTitle(text: string | RegExp): MobileWebViewLocator {
-    return this.content.getByTitle(text);
+  getByTitle(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.content.getByTitle(text, opts);
   }
 
   // A nested iframe inside this one.

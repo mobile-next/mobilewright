@@ -25,7 +25,7 @@ All four workflows require **Node.js 22.12 or newer**. For local automation, hav
 
 - **iOS:** macOS with Xcode and the Command Line Tools. Boot an iOS simulator, or connect and trust a real iPhone.
 - **Android:** a JDK and the Android SDK, with `ANDROID_HOME` set and `adb` on your `PATH`. Start an emulator, or connect a device with USB debugging enabled and authorized.
-- **Your app:** install a build on the device and note its bundle ID (iOS) or package name (Android). The examples use `com.example.myapp`; replace it with your app's ID and adapt the labels and expected text to your app.
+- **Your app:** install a build on the device and note its bundle ID (iOS) or package name (Android); [`mobilewright-cli foreground`](#use-from-the-terminal) prints it for the app on screen. The examples use `com.example.myapp`; replace it with your app's ID and adapt the labels and expected text to your app.
 
 Check your local environment and available devices:
 
@@ -191,6 +191,8 @@ mobilewright-cli screenshot -o welcome.png
 
 References can change as the screen changes. Read the fresh snapshot after each action and use its current refs in the next command; `e7`, `e8`, and `e9` above are illustrative. To install a build first, use `mobilewright-cli app-install ./builds/myapp.apk` with the appropriate file for your device.
 
+If you don't know your app's bundle ID or package name, open the app on the device and run `mobilewright-cli foreground`, or list every installed app with `mobilewright-cli apps`.
+
 ### Use with a coding agent
 
 ```text
@@ -241,7 +243,7 @@ appears and save a screenshot.
 
 The agent reads the device's accessibility elements to understand the screen and act on it. Screenshots and coordinate actions are also available when needed. You can then ask it to turn the flow into a repeatable Mobilewright test.
 
-[MCP tools and setup](https://github.com/mobile-next/mobile-mcp) · [From an agent session to a CI test](https://mobilewright.dev/docs/guides/mobile-mcp)
+[MCP tools and setup](https://github.com/mobile-next/mobile-mcp) · [From an agent session to a CI test](https://mobilewright.dev/docs/guides/mcp-to-ci)
 
 ## Mobilewright Library
 

@@ -1,6 +1,6 @@
 ---
 title: Projects
-description: Run the same test suite on multiple platforms or configurations.
+description: Use Mobilewright projects to run one test suite on iOS and Android from a single config, run one project with --project, and override options.
 sidebar:
   order: 4
 ---

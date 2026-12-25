@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Actions
+description: "Drive your app in Mobilewright tests: tap, long press, fill, check, swipe and scroll on locators, or use coordinates, hardware buttons and gestures."
 ---
 
 # Actions

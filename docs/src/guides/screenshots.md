@@ -1,6 +1,7 @@
 ---
 sidebar_position: 3
 title: Screenshots
+description: "Capture the device screen in Mobilewright tests with screen.screenshot(): get a Buffer, save it to a file, and choose PNG or JPEG and its quality."
 ---
 
 # Screenshots

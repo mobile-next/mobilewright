@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-allure
 sidebar_position: 3
 title: Allure Report
+description: "Create an Allure Report from Mobilewright tests with the allure-playwright reporter: steps, labels, screenshots, run history and publishing from CI."
 ---
 
 # Allure Report

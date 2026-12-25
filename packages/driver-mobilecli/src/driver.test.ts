@@ -355,6 +355,23 @@ test.describe('MobilecliDriver.fill()', () => {
   });
 });
 
+test.describe('MobilecliDriver.getViewHierarchy()', () => {
+  // mobilecli 1.0.28 sends {} for a screen without elements, such as an app that is starting
+  test('returns no nodes when the dump has no elements field', async () => {
+    const driver = createDriverWithSession({ platform: 'ios' });
+    recordRpc(driver, { 'device.dump.ui': {} });
+
+    expect(await driver.getViewHierarchy()).toEqual([]);
+  });
+
+  test('returns no nodes for an empty element list', async () => {
+    const driver = createDriverWithSession({ platform: 'ios' });
+    recordRpc(driver, { 'device.dump.ui': { elements: [] } });
+
+    expect(await driver.getViewHierarchy()).toEqual([]);
+  });
+});
+
 test.describe('MobilecliDriver.applyDeviceSettings()', () => {
   test('sends device.settings.apply with the settings and deviceId', async () => {
     const driver = createDriverWithSession({ platform: 'android' });
@@ -518,6 +535,27 @@ test('installApp() sends an absolute path to mobilecli even when given a relativ
 
   expect(calls[0].method).toBe('device.apps.install');
   expect(calls[0].params.path).toBe(resolve(absolutePath));
+});
+
+test.describe('getForegroundApp()', () => {
+  test('reports the focused activity along with the app', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    recordRpc(driver, {
+      'device.apps.foreground': { packageName: 'com.android.settings', appName: 'Settings', version: '15', activity: '.Settings' },
+    });
+    await expect(driver.getForegroundApp()).resolves.toEqual({
+      bundleId: 'com.android.settings',
+      name: 'Settings',
+      version: '15',
+      activity: '.Settings',
+    });
+  });
+
+  test('has no activity when the device reports none', async () => {
+    const driver = createDriverWithSession({ platform: 'ios', deviceType: 'simulator' });
+    recordRpc(driver, { 'device.apps.foreground': { packageName: 'com.apple.springboard', appName: 'SpringBoard', version: '1.0' } });
+    expect((await driver.getForegroundApp()).activity).toBeUndefined();
+  });
 });
 
 // Removing an app that is not there is not an error (real iOS already behaves

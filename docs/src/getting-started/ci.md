@@ -1,6 +1,7 @@
 ---
 sidebar_position: 3
 title: Setting up CI
+description: "Run Mobilewright tests in GitHub Actions on pushes and pull requests to main: macOS for iOS simulators, Ubuntu for Android emulators, and an HTML report."
 ---
 
 # Setting up CI

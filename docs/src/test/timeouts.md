@@ -1,6 +1,6 @@
 ---
 title: Timeouts
-description: Configure timeouts for tests, assertions, actions, and device operations.
+description: "Mobilewright timeouts, following Playwright's model: test, expect, action and global timeouts, plus app launch, install, allocation and cloud device timeouts."
 sidebar:
   order: 5
 ---

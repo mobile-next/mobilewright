@@ -6,6 +6,7 @@ import type {
   AppInfo,
   ConnectionConfig,
   DeviceInfo,
+  DeviceSettings,
   DeviceState,
   DeviceType,
   Geolocation,
@@ -27,8 +28,9 @@ import type {
   SwipeOptions,
   TestObserver,
   ViewNode,
+  WebViewBridge,
 } from '@mobilewright/protocol';
-import { gestureSequenceToTapActions, parseOsVersion } from '@mobilewright/protocol';
+import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { FleetApiClient, type DeviceFilter } from './fleet-api.js';
 import { MobileNextTestObserver, type MobileNextTestResultConfig } from './observer.js';
@@ -68,6 +70,7 @@ interface MobileNextAppEntry {
   bundleId?: string;
   appName?: string;
   version?: string;
+  activity?: string;
 }
 
 interface MobileNextDeviceInfoResponse {
@@ -100,7 +103,8 @@ interface MobileNextOrientationResponse {
 }
 
 interface MobileNextUIDumpResponse {
-  elements: MobileNextElement[];
+  // mobilecli leaves this out when the screen has no elements.
+  elements?: MobileNextElement[];
 }
 
 interface MobileNextDevicesResponse {
@@ -288,11 +292,15 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
     debug('disconnected');
   }
 
+  async applyDeviceSettings(settings: DeviceSettings): Promise<void> {
+    await this.call('device.settings.apply', { ...settings });
+  }
+
   // ─── UI hierarchy ───────────────────────────────────────────
 
   async getViewHierarchy(): Promise<ViewNode[]> {
     const result = await this.call<MobileNextUIDumpResponse>('device.dump.ui');
-    return result.elements.map(elementToViewNode);
+    return (result.elements ?? []).map(elementToViewNode);
   }
 
   // ─── Input ──────────────────────────────────────────────────
@@ -470,6 +478,7 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       bundleId: result.bundleId ?? result.packageName ?? '',
       name: result.appName,
       version: result.version,
+      activity: result.activity || undefined,
     };
   }
 
@@ -485,6 +494,12 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
   }
 
   async uninstallApp(bundleId: string): Promise<void> {
+    // Removing an app that is not installed is not an error, same as driver-mobilecli.
+    const installed = (await this.listApps()).some((app) => app.bundleId === bundleId);
+    if (!installed) {
+      debug('%s is not installed, nothing to uninstall', bundleId);
+      return;
+    }
     await this.call('device.apps.uninstall', { bundleId });
   }
 
@@ -576,6 +591,14 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       });
     }
     return this.fleetSessionPromise;
+  }
+
+  // ─── WebView ────────────────────────────────────────────────
+
+  // Cloud devices run the mobilecli agent, and the cloud forwards every device.*
+  // call to it, so webviews are driven the same way as on a local device.
+  get webViewBridge(): WebViewBridge {
+    return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
   }
 
   // ─── Helpers ────────────────────────────────────────────────

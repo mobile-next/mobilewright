@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Configuration
+description: "Configure Mobilewright in mobilewright.config.ts: device and app, OS versions, local or cloud drivers, reporting, timeouts and per-project overrides."
 ---
 
 # Configuration

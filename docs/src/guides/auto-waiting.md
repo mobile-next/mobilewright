@@ -1,6 +1,7 @@
 ---
 sidebar_position: 2
 title: Auto-waiting
+description: Mobilewright waits until an element exists and is visible, enabled and stable before acting, so tests need no sleeps. Set timeouts and use waitFor().
 ---
 
 # Auto-waiting

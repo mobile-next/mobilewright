@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-browserstack
 sidebar_position: 3
 title: BrowserStack
+description: "Run Mobilewright tests on BrowserStack App Automate real devices: install the @browserstack/mobilewright driver, set credentials, and pick devices."
 ---
 
 # BrowserStack

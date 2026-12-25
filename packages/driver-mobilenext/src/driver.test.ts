@@ -35,6 +35,24 @@ test('explicit apiKey overrides MOBILENEXT_API_KEY', () => {
   });
 });
 
+test('getForegroundApp() reports the focused activity along with the app', async () => {
+  const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
+  (driver as any).session = {
+    deviceId: 'cloud-device',
+    platform: 'android',
+    rpc: {
+      call: async () => ({ packageName: 'com.android.settings', appName: 'Settings', version: '15', activity: '.Settings' }),
+      disconnect: async () => {},
+    },
+  };
+  await expect(driver.getForegroundApp()).resolves.toEqual({
+    bundleId: 'com.android.settings',
+    name: 'Settings',
+    version: '15',
+    activity: '.Settings',
+  });
+});
+
 // Cloud devices run the same mobilecli agent, whose tap/longpress params are
 // Go ints — fractional coordinates are rejected. tap() rounds; the other
 // pointer actions must too.
@@ -137,6 +155,15 @@ test.describe('keyboard RPC calls', () => {
   });
 });
 
+test('getViewHierarchy returns an empty hierarchy when the UI dump has no elements', async () => {
+  const driver = new MobileNextDriver({ apiKey: 'test-key' } as any);
+  (driver as any).session = { deviceId: 'device-1', rpc: { call: async () => ({}) } };
+
+  const nodes = await driver.getViewHierarchy();
+
+  expect(nodes).toEqual([]);
+});
+
 test.describe('view hierarchy element state', () => {
   function driverReturningUIDump(elements: unknown[]): MobileNextDriver {
     const driver = new MobileNextDriver({ apiKey: 'test-key' } as any);
@@ -171,5 +198,87 @@ test.describe('view hierarchy element state', () => {
       [false, false, false],
       [false, false, false],
     ]);
+  });
+});
+
+type RecordedCall = { method: string; params: Record<string, unknown> };
+
+// a connected driver that answers each RPC method with a canned result and records the calls
+function driverWithRpc(results: Record<string, unknown>): { driver: MobileNextDriver; calls: RecordedCall[] } {
+  const driver = new MobileNextDriver({ apiKey: 'mob_key', testResult: { uploadReport: 'off' } });
+  const calls: RecordedCall[] = [];
+  (driver as any).session = {
+    deviceId: 'cloud-device',
+    platform: 'ios',
+    rpc: {
+      call: async (method: string, params: Record<string, unknown>) => { calls.push({ method, params }); return results[method]; },
+      disconnect: async () => {},
+    },
+  };
+  return { driver, calls };
+}
+
+// Cloud devices run the same mobilecli agent, and the cloud forwards every
+// device.* call to it, so webviews are driven with mobilecli's device.webview.* RPCs.
+test.describe('webViewBridge', () => {
+  test('listWebViews maps device.webview.list entries to WebViewInfo', async () => {
+    const { driver, calls } = driverWithRpc({
+      'device.webview.list': [
+        { id: 'wv-1', url: 'https://example.com/', title: 'Example', bundleId: 'com.example.app', bounds: { x: 0, y: 100, width: 390, height: 700 } },
+        { id: 'wv-2', url: 'about:blank', title: '' },
+      ],
+    });
+
+    expect(await driver.webViewBridge.listWebViews()).toEqual([
+      { id: 'wv-1', url: 'https://example.com/', title: 'Example', nativeBounds: { x: 0, y: 100, width: 390, height: 700 } },
+      { id: 'wv-2', url: 'about:blank', title: '' },
+    ]);
+    expect(calls).toEqual([{ method: 'device.webview.list', params: { deviceId: 'cloud-device' } }]);
+  });
+
+  test('an attached webview sends its calls with the device and webview ids', async () => {
+    const { driver, calls } = driverWithRpc({ 'device.webview.evaluate': 42, 'device.webview.url': 'https://example.com/' });
+    const session = await driver.webViewBridge.attachWebView('wv-1');
+
+    expect(await session.evaluate<number>('6 * 7')).toBe(42);
+    await session.goto('https://example.com/');
+    expect(await session.url()).toBe('https://example.com/');
+    await session.waitForLoadState('load');
+
+    expect(calls).toEqual([
+      { method: 'device.webview.evaluate', params: { deviceId: 'cloud-device', id: 'wv-1', expression: '6 * 7' } },
+      { method: 'device.webview.goto', params: { deviceId: 'cloud-device', id: 'wv-1', url: 'https://example.com/' } },
+      { method: 'device.webview.url', params: { deviceId: 'cloud-device', id: 'wv-1' } },
+      { method: 'device.webview.waitForLoadState', params: { deviceId: 'cloud-device', id: 'wv-1', state: 'load' } },
+    ]);
+  });
+});
+
+test('applyDeviceSettings() sends device.settings.apply with the settings and device id', async () => {
+  const { driver, calls } = driverWithRpc({});
+
+  await driver.applyDeviceSettings({ animations: 'off' });
+
+  expect(calls).toEqual([
+    { method: 'device.settings.apply', params: { deviceId: 'cloud-device', animations: 'off' } },
+  ]);
+});
+
+test.describe('uninstallApp()', () => {
+  test('does nothing when the app is not installed', async () => {
+    const { driver, calls } = driverWithRpc({ 'device.apps.list': { apps: [{ packageName: 'com.other.app' }] } });
+
+    await driver.uninstallApp('com.example.app');
+
+    expect(calls.map((call) => call.method)).toEqual(['device.apps.list']);
+  });
+
+  test('uninstalls an installed app', async () => {
+    const { driver, calls } = driverWithRpc({ 'device.apps.list': { apps: [{ packageName: 'com.example.app' }] } });
+
+    await driver.uninstallApp('com.example.app');
+
+    expect(calls.map((call) => call.method)).toEqual(['device.apps.list', 'device.apps.uninstall']);
+    expect(calls[1].params.bundleId).toBe('com.example.app');
   });
 });

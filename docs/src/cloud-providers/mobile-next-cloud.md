@@ -2,6 +2,7 @@
 sidebar_class_name: sidebar-icon-mobilenext
 sidebar_position: 2
 title: Mobile Next Cloud
+description: "Run Mobilewright tests on real Android and iOS devices in Mobile Next Cloud: set an API key, use the built-in driver, and see results in your dashboard."
 ---
 
 # Mobile Next Cloud
@@ -90,6 +91,14 @@ export default defineConfig(config);
 npx mobilewright test                              # local device
 MOBILENEXT_API_KEY=... npx mobilewright test       # the same suite on Mobile Next Cloud
 ```
+
+## Run in GitHub Actions
+
+Run the suite on real iPhones and Android phones from an `ubuntu-latest` runner: save the key as
+the repository secret `MOBILENEXT_API_KEY`, build the app in one job, and test it in the next,
+with one job per platform (`npx mobilewright test --project ios`). The
+[GitHub Actions guide](https://mobilenext.ai/docs/guides/mobile-tests-in-ci?utm_source=docs&utm_medium=docs&utm_campaign=mobilewright&utm_content=cloud-providers-github-actions)
+has the complete workflow for real iOS and Android devices.
 
 ## Test results
 

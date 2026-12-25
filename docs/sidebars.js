@@ -44,11 +44,20 @@ const sidebars = {
         'guides/geolocation',
         'guides/inspector',
         'guides/locators',
+        'guides/mcp-to-ci',
         'guides/migrate-from-appium',
-        'guides/mobile-mcp',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',
+      ],
+    },
+    {
+      type: 'category',
+      label: 'Frameworks',
+      collapsed: false,
+      items: [
+        'frameworks/flutter',
+        'frameworks/kotlin-multiplatform',
       ],
     },
     {
@@ -69,6 +78,7 @@ const sidebars = {
         'cloud-providers/browserstack',
         'cloud-providers/testingbot',
         'cloud-providers/saucelabs',
+        'cloud-providers/testmu',
       ],
     },
     {

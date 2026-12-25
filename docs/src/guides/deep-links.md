@@ -1,6 +1,7 @@
 ---
 sidebar_position: 6
 title: Deep Links
+description: "Open URLs and deep links in Mobilewright tests with device.openUrl(): custom schemes, Universal Links and App Links, skipping login, and parameters."
 ---
 
 # Deep Links
@@ -10,6 +11,16 @@ Use `device.openUrl()` to open a URL or custom scheme on the device. The OS rout
 ```typescript
 await device.openUrl('myapp://home');
 ```
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/yPZfvdL-d40"
+  title="Deep links in Mobilewright with device.openUrl"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
 
 ## Try it: opening the phone dialer
 
@@ -151,7 +162,7 @@ await device.openUrl('myapp://products/42?variant=blue&size=M');
 
 ## Verifying that a link opens the right app
 
-Use `device.getForegroundApp()` to assert which app is in the foreground after opening a URL.
+Use `device.getForegroundApp()` with [`expect.poll`](./assertions.md#polling) to assert which app is in the foreground after opening a URL. `openUrl()` can return before the app comes to the front.
 
 <Tabs>
   <TabItem value="ios" label="iOS">
@@ -159,8 +170,7 @@ Use `device.getForegroundApp()` to assert which app is in the foreground after o
 ```typescript
 test('https link opens Safari when app is not installed', async ({ device }) => {
   await device.openUrl('https://example.com');
-  const app = await device.getForegroundApp();
-  expect(app.bundleId).toBe('com.apple.mobilesafari');
+  await expect.poll(async () => (await device.getForegroundApp()).bundleId).toBe('com.apple.mobilesafari');
 });
 ```
 
@@ -170,8 +180,7 @@ test('https link opens Safari when app is not installed', async ({ device }) => 
 ```typescript
 test('https link opens Chrome when app is not installed', async ({ device }) => {
   await device.openUrl('https://example.com');
-  const app = await device.getForegroundApp();
-  expect(app.packageName).toBe('com.android.chrome');
+  await expect.poll(async () => (await device.getForegroundApp()).bundleId).toBe('com.android.chrome');
 });
 ```
 

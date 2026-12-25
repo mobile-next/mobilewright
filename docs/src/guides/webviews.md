@@ -1,6 +1,7 @@
 ---
 sidebar_position: 7
 title: Web Views
+description: "Drive web views inside iOS and Android apps with Mobilewright, using Playwright's own Page and Locator API: real taps, typing, iframes and assertions."
 ---
 
 # Web Views
@@ -8,6 +9,16 @@ title: Web Views
 Many mobile apps embed web content in a native **web view** (`WKWebView` on iOS, Android System WebView on Android, or a React Native web view). Mobilewright lets you drive that web content with the **same web API as [Playwright](https://playwright.dev)** — the same locators, the same actions, and the same web‑first assertions.
 
 This is not a look‑alike API. Under the hood Mobilewright runs Playwright's own injected engine inside the web view, and the objects you get back (`Page`, `Locator`) **implement Playwright's interfaces**. That means a test written against `@playwright/test` can run, unchanged, against a web view on a real device.
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/gthWQM3HhTE"
+  title="Testing web views in Mobilewright with screen.getByWebView"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>
 
 ## Requirements
 

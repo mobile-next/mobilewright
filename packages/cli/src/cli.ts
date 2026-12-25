@@ -16,7 +16,7 @@ import { formatSnapshot, lineFor, renderSnapshot } from './snapshot.js';
 import { loadSession, saveSession } from './session.js';
 import { centerOfTarget, parseTarget, resolveRef, type Target } from './target.js';
 import { locatorForStrategy, quote } from './codegen.js';
-import { formatReport, videoPath, writeSnapshotFile, WORKSPACE_DIR, type Report } from './report.js';
+import { formatForegroundApp, formatReport, videoPath, writeSnapshotFile, WORKSPACE_DIR, type Report } from './report.js';
 import { install, parseSkillTarget, SKILL_TARGETS } from './install.js';
 
 const _require = createRequire(import.meta.url);
@@ -43,6 +43,8 @@ interface ActionResult {
   code?: string;
   result?: string;
   json?: unknown;
+  /** Foreground bundle id the command already read; set (even to undefined) to skip reading it again. */
+  app?: string;
   /** Skip the automatic snapshot (e.g. the command already wrote one). */
   snapshotPath?: string | null;
   /** Print the snapshot inline instead of linking a file. */
@@ -83,7 +85,7 @@ async function withDevice(fn: (c: Connected) => Promise<ActionResult | void>): P
   try {
     connected = await connect(g.session, g.device);
     const action = (await fn(connected)) ?? {};
-    const app = await foregroundApp(connected);
+    const app = 'app' in action ? action.app : await foregroundApp(connected);
     let snapshotPath = action.snapshotPath ?? undefined;
     if (action.snapshotPath === undefined) {
       const snapshot = renderSnapshot(await connected.device.screen.viewTree());
@@ -190,6 +192,20 @@ program
       code: 'await device.listApps();',
       result: apps.map((a) => [a.bundleId, a.name, a.version].filter(Boolean).join('  ')).join('\n'),
       json: apps,
+      snapshotPath: null,
+    };
+  }));
+
+program
+  .command('foreground')
+  .description('show the app in the foreground: bundle id, name, version and activity')
+  .action(() => withDevice(async ({ device }) => {
+    const app = await device.getForegroundApp();
+    return {
+      code: 'await device.getForegroundApp();',
+      result: formatForegroundApp(app),
+      json: app,
+      app: app.bundleId || undefined,
       snapshotPath: null,
     };
   }));

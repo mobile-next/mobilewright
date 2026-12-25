@@ -1,6 +1,7 @@
 ---
 sidebar_position: 1
 title: Assertions
+description: "Check app state in Mobilewright tests with expect: auto-retrying locator assertions for visibility, text and value, negation, value matchers, and expect.poll."
 ---
 
 # Assertions
@@ -178,3 +179,15 @@ await expect.poll(() => device.getOrientation(), {
 // soft: record the failure and keep running
 await expect.soft.poll(() => device.getOrientation()).toBe('landscape');
 ```
+
+`expect.soft` records a failed assertion and keeps the test running:
+
+<iframe
+  src="https://www.youtube-nocookie.com/embed/yyJ2-qeB7yY"
+  title="Soft assertions in Mobilewright with expect.soft"
+  style={{ width: '100%', aspectRatio: '16 / 9', border: 0 }}
+  loading="lazy"
+  referrerPolicy="strict-origin-when-cross-origin"
+  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+  allowFullScreen
+></iframe>

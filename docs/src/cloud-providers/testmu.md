@@ -1,6 +1,8 @@
 ---
+sidebar_class_name: sidebar-icon-testmu
 sidebar_position: 6
 title: TestMu AI
+description: "Run Mobilewright tests on TestMu AI (formerly LambdaTest) real Android and iOS devices: install the driver, set credentials, and upload your app."
 ---
 
 # TestMu AI
@@ -12,7 +14,8 @@ maintained by TestMu AI. Each test shows up on the App Automation dashboard with
 device logs and network logs, named after the test and marked passed or failed, and no
 TestMu AI-specific code is needed in your tests.
 
-Requires `mobilewright` 0.0.56 or later and Node.js ≥ 22.12. Real devices only, emulators and
+Requires `mobilewright` 0.0.56 or later, below 0.1.0 (TestMu AI does not list 1.x as supported
+yet), and Node.js ≥ 22.12. Real devices only, emulators and
 simulators are not supported. Mobilewright support on TestMu AI is in beta.
 
 ## Setup

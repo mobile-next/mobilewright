@@ -210,7 +210,44 @@ test.describe('responding to a dialog', () => {
 
   test('tap on a missing caption lists the available buttons', async () => {
     const dialog = await firstDialogSeenBy(new Screen(createFakeDevice(confirmAlert()).driver));
-    await expect(dialog.tap('Maybe')).rejects.toThrow('Buttons: ["CANCEL","OK"]');
+    await expect(dialog.tap('Maybe')).rejects.toThrow('Dialog has no button "Maybe". Buttons: ["CANCEL","OK"]');
+  });
+
+  test('tap with a string needs the whole caption', async () => {
+    const dialog = await firstDialogSeenBy(new Screen(createFakeDevice(locationPermissionDialog()).driver));
+    await expect(dialog.tap('While using')).rejects.toThrow('Dialog has no button "While using"');
+  });
+
+  test('tap with a regexp presses the button whose caption matches part of it', async () => {
+    const device = createFakeDevice(locationPermissionDialog());
+    await (await firstDialogSeenBy(new Screen(device.driver))).tap(/^While using/);
+    expect(device.taps).toEqual([centerOfButtonAt(100)]);
+  });
+
+  test('tap with a regexp ignores case when the regexp has the i flag', async () => {
+    const device = createFakeDevice(confirmAlert());
+    await (await firstDialogSeenBy(new Screen(device.driver))).tap(/cancel/i);
+    expect(device.taps).toEqual([centerOfButtonAt(100)]);
+  });
+
+  test('tap with a regexp respects case when the regexp has no i flag', async () => {
+    const dialog = await firstDialogSeenBy(new Screen(createFakeDevice(confirmAlert()).driver));
+    await expect(dialog.tap(/cancel/)).rejects.toThrow('Dialog has no button /cancel/. Buttons: ["CANCEL","OK"]');
+  });
+
+  test('tap with a regexp presses the first matching button in on-screen order', async () => {
+    const device = createFakeDevice(locationPermissionDialog());
+    await (await firstDialogSeenBy(new Screen(device.driver))).tap(/allow|this time/i);
+    expect(device.taps).toEqual([centerOfButtonAt(200)]);
+  });
+
+  test('tap with a global regexp presses the same button on every call', async () => {
+    const device = createFakeDevice(confirmAlert());
+    const dialog = await firstDialogSeenBy(new Screen(device.driver));
+    const okEverywhere = /ok/gi;
+    await dialog.tap(okEverywhere);
+    await dialog.tap(okEverywhere);
+    expect(device.taps).toEqual([centerOfButtonAt(200), centerOfButtonAt(200)]);
   });
 });
 

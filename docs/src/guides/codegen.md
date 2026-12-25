@@ -1,6 +1,7 @@
 ---
 sidebar_position: 11
 title: Codegen
+description: Record a Mobilewright test by clicking on a live screenshot of a connected device. Codegen taps each element on the device and writes the test code.
 ---
 
 # Codegen
@@ -56,6 +57,7 @@ await screen.getByRole('button', { name: 'Sign in' }).tap();
 ```
 
 Locators follow the Inspector's priority (`getByTestId` > `getByRole` > `getByLabel` > `getByText`).
+A text field is located by its test ID, label or placeholder, never by the text typed into it.
 When a locator matches more than one element, codegen adds `.nth()` so the test taps the
 same one. Where no element has a usable locator, the click is
 recorded by coordinates:
@@ -109,8 +111,8 @@ await expect(screen.getByLabel('Email')).toHaveValue('user@example.com');
 
 The **View tree** button opens the element hierarchy on the right. Hover over a row to
 highlight the element on the screenshot, and click it to see its locators and
-properties. To find an element without scrolling the tree, **Shift-click** it on the
-screenshot: the tree opens, expands and selects it, and nothing is sent to the device.
+properties. While the tree is open, clicking an element on the screenshot also selects it
+in the tree and shows its details, so there is no need to scroll the tree to find it.
 
 From the details, **Tap**, **Double tap** and **Long press** perform that gesture on the
 device and record it, and **Fill** [types into a text field](#filling-text-fields):
