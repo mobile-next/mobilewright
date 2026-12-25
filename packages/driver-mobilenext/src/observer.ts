@@ -131,7 +131,8 @@ export class MobileNextTestObserver implements TestObserver {
         environment: this.options.testResult.environment,
         timeout: this.options.uploadTimeout,
       });
-      console.log(`\n  Test run: ${created.url}`);
+      // stderr, because stdout may be carrying a JSON or JUnit report.
+      console.error(`\n  Test run: ${created.url}`);
       return created.id;
     } catch (err) {
       console.warn(`\n  [mobilewright] Failed to register test run, will upload at the end: ${err}`);
@@ -182,7 +183,7 @@ export class MobileNextTestObserver implements TestObserver {
       const uploadResult = liveId !== undefined
         ? await this.finishLiveRun(liveId, report, terminalStatus(result.status))
         : await this.uploadWholeRun(report);
-      console.log(`\n  Report uploaded: ${uploadResult.url}`);
+      console.error(`\n  Report uploaded: ${uploadResult.url}`);
     } catch (err) {
       console.warn(`\n  [mobilewright] Failed to upload test results: ${err}`);
     }
