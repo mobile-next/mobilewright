@@ -45,6 +45,7 @@ const sidebars = {
         'guides/inspector',
         'guides/locators',
         'guides/mcp-to-ci',
+        'guides/migrate-from-appium',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',

@@ -133,7 +133,9 @@ codex plugin add mobilewright@mobilewright
 
 In Cursor, copy `packages/mobilewright` into `~/.cursor/plugins/local/mobilewright`, then run **Developer: Reload Window**.
 
-The skill also ships in the npm package, at `mobilewright/skills/mobilewright-write-tests/SKILL.md`, for tools that read it from the installed package.
+The plugin also has the `mobilewright-migrate-from-appium` skill, which moves an Appium suite to Mobilewright one test suite at a time. See [Migrate from Appium](https://mobilewright.dev/docs/guides/migrate-from-appium).
+
+Both skills also ship in the npm package, at `mobilewright/skills/<skill-name>/SKILL.md`, for tools that read them from the installed package.
 
 ## Mobilewright CLI
 
