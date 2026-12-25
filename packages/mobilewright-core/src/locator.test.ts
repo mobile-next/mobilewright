@@ -449,6 +449,22 @@ test.describe('Locator', () => {
       await locator.nth(2).tap();
       expect(driver._tracker.tapCalls).toEqual([[195, 110]]);
     });
+
+    test('count, all and nth agree when iOS lists each row and an identical child', async () => {
+      const iosRow = (label: string, y: number): ViewNode => {
+        const shared = { type: 'StaticText', label, text: label, bounds: { x: 0, y, width: 390, height: 44 } };
+        return node({ ...shared, children: [node(shared)] });
+      };
+      const rowsTree = [node({ type: 'Window', children: [iosRow('Apple', 0), iosRow('Banana', 44), iosRow('Cherry', 88)] })];
+      const driver = createMockDriver(rowsTree);
+      const rows = new Locator(driver, { kind: 'type', value: 'StaticText' });
+
+      expect(await rows.count()).toBe(3);
+      const all = await rows.all();
+      const texts = await Promise.all(all.map(l => l.getText()));
+      expect(texts).toEqual(['Apple', 'Banana', 'Cherry']);
+      expect(await rows.nth(1).getText()).toBe('Banana');
+    });
   });
 
   test.describe('filter / and / or', () => {
