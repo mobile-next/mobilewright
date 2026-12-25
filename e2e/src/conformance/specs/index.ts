@@ -1,5 +1,6 @@
 import type { Page, Expect } from '@playwright/test';
 import { actionsSpec } from './actions.spec.js';
+import { pressDefaultsSpec } from './press-defaults.spec.js';
 import { stateAssertionsSpec } from './assertions-state.spec.js';
 import { textAssertionsSpec } from './assertions-text.spec.js';
 import { webAssertionsSpec } from './assertions-web.spec.js';
@@ -18,6 +19,7 @@ export interface ConformanceCase {
 // case, so the spec bodies are written once and run under both runners.
 export const conformanceSpecs: ConformanceCase[] = [
   { name: 'actions affect the DOM like Playwright', run: actionsSpec },
+  { name: 'press respects form controls and editable selections', run: pressDefaultsSpec },
   { name: 'state assertions match Playwright', run: stateAssertionsSpec },
   { name: 'text assertions match Playwright (incl. whitespace normalization)', run: textAssertionsSpec },
   { name: 'web-only assertions match Playwright', run: webAssertionsSpec },
