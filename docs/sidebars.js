@@ -52,6 +52,15 @@ const sidebars = {
     },
     {
       type: 'category',
+      label: 'Frameworks',
+      collapsed: false,
+      items: [
+        'frameworks/flutter',
+        'frameworks/kotlin-multiplatform',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Agent CLI',
       collapsed: false,
       items: [
