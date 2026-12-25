@@ -114,6 +114,77 @@ function createMockDriver(hierarchy: ViewNode[]): MobilewrightDriver & { _tracke
   };
 }
 
+// How far one move carries the page, as a multiple of the finger's travel. Measured through mobilecli
+// on an iPhone 16 Plus simulator (iOS 18.6, 430x932): a swipe without a duration (devicekit-ios's 100 ms)
+// 2.5 to 2.9 times, a 1 s swipe 1.4 times, and a drag that holds still for 300 ms before lifting 0.96 to
+// 1.24 times, with the page still by the next read.
+interface Move {
+  duration?: number;
+  held: boolean;
+}
+const iosCarry = ({ duration, held }: Move): number => {
+  if (held) {
+    return 0.96;
+  }
+  return duration !== undefined && duration >= 1000 ? 1.4 : 2.7;
+};
+
+// An iOS page with one target `top` points down it, ten screens long unless `pageLength` says otherwise.
+// Like mobilecli on iOS, the tree leaves out a node whose top is above the screen. It keeps nodes below
+// the screen, as for a React Native ScrollView, unless `listsOnlyTheScreen` is set: a UIKit list has
+// cells only for the rows on screen.
+function createScrollingPage(
+  top: number,
+  carry: (move: Move) => number,
+  { listsOnlyTheScreen = false, pageLength = 10 * 932 }: { listsOnlyTheScreen?: boolean; pageLength?: number } = {},
+) {
+  const screen = { width: 430, height: 932, scale: 3 };
+  const maxScroll = pageLength - screen.height;
+  let scrolled = 0;
+  const targetBounds = () => ({ x: 0, y: top - scrolled, width: screen.width, height: 44 });
+  const scroll = (fingerTravelUp: number, move: Move) => {
+    scrolled = Math.min(Math.max(scrolled + fingerTravelUp * carry(move), 0), maxScroll);
+  };
+  const driver = createMockDriver([]);
+  driver.getScreenSize = async () => screen;
+  driver.getViewHierarchy = async () => {
+    const bounds = targetBounds();
+    const listed = bounds.y >= 0 && (!listsOnlyTheScreen || bounds.y < screen.height);
+    const children = listed ? [node({ type: 'Button', label: 'Target', bounds })] : [];
+    return [node({ type: 'Window', bounds: { x: 0, y: 0, width: screen.width, height: screen.height }, children })];
+  };
+  driver.swipe = async (direction, opts) => {
+    driver._tracker.swipeCalls.push([direction, opts]);
+    const distance = opts?.distance ?? screen.height / 2;
+    scroll(direction === 'up' ? distance : -distance, { duration: opts?.duration, held: false });
+  };
+  driver.gesture = async (sequence) => {
+    driver._tracker.gestureCalls.push([sequence]);
+    const path = sequence.pointers[0];
+    const first = path[0];
+    const last = path[path.length - 1];
+    const beforeLast = path[path.length - 2];
+    // the finger holds still before lifting when its last two points are the same place
+    const held = beforeLast !== undefined && beforeLast.x === last.x && beforeLast.y === last.y;
+    scroll(first.y - last.y, { duration: last.time, held });
+  };
+  const moves = () => driver._tracker.swipeCalls.length + driver._tracker.gestureCalls.length;
+  return { driver, targetBounds, moves };
+}
+
+// Which way the finger went in a scroll's only swipe or drag
+function directionOfOnlyMove(tracker: CallTracker): string {
+  const directions = [
+    ...tracker.swipeCalls.map(([direction]) => direction),
+    ...tracker.gestureCalls.map(([sequence]) => {
+      const path = sequence.pointers[0];
+      return path[path.length - 1].y < path[0].y ? 'up' : 'down';
+    }),
+  ];
+  expect(directions).toHaveLength(1);
+  return directions[0];
+}
+
 test.describe('Locator', () => {
   const hierarchy: ViewNode[] = [
     node({
@@ -769,6 +840,7 @@ test.describe('Locator', () => {
       await locator.scrollIntoViewIfNeeded();
 
       expect(driver._tracker.swipeCalls).toHaveLength(0);
+      expect(driver._tracker.gestureCalls).toHaveLength(0);
     });
 
     test('swipes up when the element is below the visible viewport', async () => {
@@ -788,7 +860,7 @@ test.describe('Locator', () => {
       await locator.scrollIntoViewIfNeeded({ maxSwipes: 5 });
 
       // bottomY of belowBounds = 900 + 44 = 944 > 844, so swipeDirectionToReveal returns 'up'
-      expect(driver._tracker.swipeCalls[0]).toEqual(['up']);
+      expect(directionOfOnlyMove(driver._tracker)).toBe('up');
     });
 
     test('swipes down when the element is above the visible viewport', async () => {
@@ -808,7 +880,7 @@ test.describe('Locator', () => {
       await locator.scrollIntoViewIfNeeded({ maxSwipes: 5 });
 
       // bottomY of aboveBounds = -200 + 44 = -156, not > 844, so swipeDirectionToReveal returns 'down'
-      expect(driver._tracker.swipeCalls[0]).toEqual(['down']);
+      expect(directionOfOnlyMove(driver._tracker)).toBe('down');
     });
 
     test('throws LocatorError when element never enters the viewport within maxSwipes', async () => {
@@ -840,7 +912,109 @@ test.describe('Locator', () => {
 
       // Old code used centerY (844), which is not > 844, so it returned 'down' (wrong).
       // Fixed code uses bottomY (866), which is > 844, so it returns 'up' (correct).
-      expect(driver._tracker.swipeCalls[0]).toEqual(['up']);
+      expect(directionOfOnlyMove(driver._tracker)).toBe('up');
+    });
+
+    test('scrolls an element just below the screen into view without flinging it past the top', async () => {
+      const page = createScrollingPage(1000, iosCarry);
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      const { y, height } = page.targetBounds();
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(932);
+      // one drag of half the screen moves the page 447 pt, so y 1000 lands at 553; a fling would pass the top and come back
+      expect(page.moves()).toBe(1);
+    });
+
+    test('turns back when a swipe carries the element past the top of the screen', async () => {
+      // every move flings, as on a backend that ignores durations and holds; 2.9 is the farthest fling measured
+      const page = createScrollingPage(1300, () => 2.9);
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      const { y, height } = page.targetBounds();
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(932);
+    });
+
+    test('reaches an element eight screens down within the default 10 swipes', async () => {
+      const page = createScrollingPage(8 * 932, iosCarry);
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      const { y, height } = page.targetBounds();
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(932);
+    });
+
+    test('drags near the element with a finger that holds still before lifting, so the page does not coast on', async () => {
+      const page = createScrollingPage(1000, iosCarry);
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      const [[sequence]] = page.driver._tracker.gestureCalls;
+      const path = sequence.pointers[0];
+      const lift = path[path.length - 1];
+      const beforeLift = path[path.length - 2];
+      expect(lift.y).toBeLessThan(path[0].y);
+      expect({ x: lift.x, y: lift.y }).toEqual({ x: beforeLift.x, y: beforeLift.y });
+      expect(lift.time).toBeGreaterThan(beforeLift.time);
+    });
+
+    test('leaves an element it scrolls to in the middle of the screen, clear of bars at the edges', async () => {
+      // 1400 pt down, a fling leaves the element at y 142, under a header, and a 1 s swipe at y 748, under a
+      // tab bar; 1250 pt down, a drag of half the screen brings it in at y 803
+      for (const top of [1250, 1400]) {
+        const page = createScrollingPage(top, iosCarry);
+        const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+        await locator.scrollIntoViewIfNeeded();
+
+        const { y, height } = page.targetBounds();
+        expect(y + height / 2, `target ${top} pt down`).toBeGreaterThanOrEqual(932 / 4);
+        expect(y + height / 2, `target ${top} pt down`).toBeLessThanOrEqual((932 * 3) / 4);
+      }
+    });
+
+    test('finds an element in a list that lists only the rows on the screen', async () => {
+      // a fling moves the list 1258 pt, so a row 1100 pt down passes the top before any read lists it
+      const page = createScrollingPage(1100, iosCarry, { listsOnlyTheScreen: true });
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      const { y, height } = page.targetBounds();
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(932);
+    });
+
+    test('stops at an element that the end of the page keeps from the middle', async () => {
+      // the page ends 30 pt below the target, so the target rises no higher than y 858
+      const page = createScrollingPage(1500, iosCarry, { pageLength: 1574 });
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded();
+
+      expect(page.targetBounds().y).toBe(858);
+      // two drags bring it in, and one tries to center it
+      expect(page.moves()).toBe(3);
+    });
+
+    test('counts the last allowed swipe when it brings the element into view', async () => {
+      const page = createScrollingPage(1000, iosCarry);
+      const locator = new Locator(page.driver, { kind: 'label', value: 'Target' });
+
+      await locator.scrollIntoViewIfNeeded({ maxSwipes: 1 });
+
+      const { y, height } = page.targetBounds();
+      expect(y).toBeGreaterThanOrEqual(0);
+      expect(y + height).toBeLessThanOrEqual(932);
+      expect(page.moves()).toBe(1);
     });
   });
 
