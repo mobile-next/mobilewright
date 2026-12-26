@@ -16,6 +16,7 @@ This is a living document of planned and in-progress features. Items are roughly
 | ✅ Locator assertions | `toBeVisible()`, `toBeEnabled()`, `toBeChecked()`, `toBeHidden()`, `toHaveText()`, `toHaveValue()` |
 | ✅ Value assertions | `toBe()`, `toEqual()`, `toContain()`, `toBeGreaterThan()`, `toMatch()` |
 | ✅ App lifecycle | `launchApp()`, `terminateApp()`, `installApp()`, `uninstallApp()` |
+| ✅ App launch options | `launchApp(id, { args, env, locales })`, or `appLaunchOptions` in config |
 | ✅ Device control | `setOrientation()`, `setGeolocation()`, `openUrl()`, `listApps()`, `getForegroundApp()` |
 | ✅ Video recording | Attached to the HTML report (`on`, `on failure`, `off`) |
 | ✅ WebView support | `getByWebView().getByRole('button')` — full locator API inside WebViews |
@@ -48,7 +49,6 @@ This is a living document of planned and in-progress features. Items are roughly
 | **Biometrics** | Enroll a biometric on the device and match or reject a Face ID / Touch ID / fingerprint prompt from within a test. | Planned |
 | **Push Notifications** | Deliver a push notification to the app under test and assert on or interact with the resulting banner. | Planned |
 | **Apple Pay / Google Pay** | Drive the system payment sheet in a sandbox environment to test wallet-based checkout flows. | Planned |
-| **App Launch Options** | Launch an app with custom environment variables and locale overrides, without modifying the app binary. | Planned |
 | **Visual Screenshot Comparison** | Pixel-level screenshot diffing to catch unintended UI regressions across commits. | Planned |
 | **Camera & Photo Injection** | Mock the photo or video returned by the system camera API during a test. | Planned |
 | **Kotlin Multiplatform** | Full iOS support for Kotlin Multiplatform apps using Compose Multiplatform. Android native already works; iOS requires mapping Compose Multiplatform to native accessibility nodes. | Planned |

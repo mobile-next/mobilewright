@@ -123,6 +123,8 @@ and obey it. Then migrate <path/to/test_login.py> from Appium to Mobilewright.
 | `appium:bundleId`, `appium:appPackage` | `bundleId` |
 | `appium:appActivity` | Set `autoAppLaunch: false`. Then, in `test.beforeEach`, call `device.launchApp(bundleId, { activity: '.MainActivity' })`. |
 | `appium:language`, `appium:locale` | Set `autoAppLaunch: false`. Then, in `test.beforeEach`, call `device.launchApp(bundleId, { locales: ['fr-FR'] })`. |
+| `appium:processArguments` (iOS) | `appLaunchOptions: { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }`. The pair `'-featureX', 'on'` becomes one key and value, without the `-`. A flag with no value, such as `--uitesting`, is not supported. See [Launch arguments](./launch-arguments.md). |
+| `appium:optionalIntentArguments` (Android) | `appLaunchOptions: { args: { featureX: 'on' } }` for `--es featureX on`. All values are sent as strings. Typed extras, such as `--ez` and `--ei`, are not supported. |
 | `appium:automationName`, `appium:newCommandTimeout` | Not necessary. Delete them. |
 | `appium:noReset`, `appium:fullReset` | `autoAppLaunch` starts the app again before each test. For clean app data, call `device.clearAppData(bundleId)` and then `device.launchApp(bundleId)`. Clearing the data stops the app. |
 | The Appium server URL, or the cloud hub URL | `driver`. The default is a local device. See [Cloud providers](#cloud-providers). |
@@ -180,6 +182,7 @@ export default defineConfig({
 | `WebDriverWait(driver, 10).until(...)` | If the next action or `expect()` checks the same condition, delete it. See [Auto-waiting](./auto-waiting.md). If not, use an `expect()` that checks the condition, for example `await expect(locator).toHaveText('Ready')` or `toBeHidden()`. For a condition that is not on the screen, use `await expect.poll(() => ...).toBe(...)`. See [Assertions](./assertions.md). |
 | `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. If the sleep is part of what the test checks, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
+| `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. See [Launch arguments](./launch-arguments.md). |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
