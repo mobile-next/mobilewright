@@ -114,6 +114,22 @@ test('allocateDevice asks the fleet to install the stored files as file referenc
   expect(calls[0].body).toEqual({ filters: IOS_FILTERS, installApps: ['file:file-1', 'file:file-2'] });
 });
 
+test('a provisioning timeout releases the accepted allocation if it becomes ready', async () => {
+  const { fetchFn, calls } = stubFetch([
+    { status: 202, json: { allocationId: 'alloc-1', sessionId: 'sess-1', state: 'allocating' } },
+    { status: 200, json: { object: 'list', data: [readyDevice('SERIAL-A')] } },
+    { status: 200, json: {} },
+  ]);
+  const client = new FleetApiClient({ apiKey: 'mob_test', fetchFn, allocationTimeout: 0 });
+
+  await expect(client.allocateDevice('sess-1', [...IOS_FILTERS])).rejects.toThrow(/timed out waiting for device allocation/i);
+
+  expect(calls).toContainEqual(expect.objectContaining({
+    method: 'POST',
+    path: '/api/v1/sessions/sess-1/devices/SERIAL-A/release',
+  }));
+});
+
 test('an already booted device is also waited for through the device list', async () => {
   const { fetchFn, calls } = stubFetch([
     { status: 201, json: { allocationId: 'alloc-1', device: { id: 'SERIAL-A', name: 'Pixel 8', platform: 'android' } } },
