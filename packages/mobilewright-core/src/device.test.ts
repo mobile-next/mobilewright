@@ -10,6 +10,7 @@ import type {
 } from '@mobilewright/protocol';
 import { Device } from './device.js';
 import { App } from './app.js';
+import { sleep } from './sleep.js';
 
 function createMockDriver(screenSize: ScreenSize): MobilewrightDriver {
   return {
@@ -292,6 +293,27 @@ test.describe('Device.app', () => {
     const device = new Device(driver);
 
     await expect(device.app('com.test').clearData()).rejects.toThrow('not supported on real iOS devices');
+  });
+});
+
+test.describe('Device launch and install timeouts', () => {
+  test('launchApp gives up at appLaunchTimeout when the foreground request is still running', async () => {
+    const driver = createMockDriver({ width: 390, height: 844, scale: 3 });
+    driver.getForegroundApp = async () => {
+      await sleep(1_000);
+      return { bundleId: 'com.test' };
+    };
+    const device = new Device(driver, { appLaunchTimeout: 100 });
+
+    await expect(device.launchApp('com.test')).rejects.toThrow('timed out waiting for "com.test" to be in foreground');
+  });
+
+  test('installApp gives up at installTimeout when the driver never answers', async () => {
+    const driver = createMockDriver({ width: 390, height: 844, scale: 3 });
+    driver.installApp = () => new Promise(() => {});
+    const device = new Device(driver, { installTimeout: 100 });
+
+    await expect(device.installApp('/tmp/app.apk')).rejects.toThrow('installApp timed out after 100ms');
   });
 });
 

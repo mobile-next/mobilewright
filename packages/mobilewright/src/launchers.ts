@@ -3,6 +3,9 @@ import { Device } from '@mobilewright/core';
 import { MobilecliDriver, DEFAULT_URL } from '@mobilewright/driver-mobilecli';
 import { toArray } from './config.js';
 
+const DEFAULT_REQUEST_TIMEOUT = 30_000;
+const DEFAULT_APP_LAUNCH_TIMEOUT = 20_000;
+
 export interface LaunchOptions {
   bundleId?: string;
   installApps?: string | string[];
@@ -49,6 +52,16 @@ export interface FindDeviceParams {
   url?: string;
 }
 
+// Drivers apply the connection timeout to every request, app launches and installs included,
+// so it must not be shorter than the timeouts those two have of their own.
+function connectionTimeoutFor(params: ConnectDeviceParams): number {
+  return Math.max(
+    params.timeout ?? DEFAULT_REQUEST_TIMEOUT,
+    params.appLaunchTimeout ?? DEFAULT_APP_LAUNCH_TIMEOUT,
+    params.installTimeout ?? 0,
+  );
+}
+
 export async function connectDevice(params: ConnectDeviceParams): Promise<Device> {
   const driver = params.driver ?? new MobilecliDriver({ url: params.url });
   const device = new Device(driver, {
@@ -63,7 +76,7 @@ export async function connectDevice(params: ConnectDeviceParams): Promise<Device
     platform: params.platform,
     deviceId: params.deviceId,
     deviceType: params.deviceType,
-    timeout: params.timeout,
+    timeout: connectionTimeoutFor(params),
   });
 
   const settings = params.deviceSettings;
