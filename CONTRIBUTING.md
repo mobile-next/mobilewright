@@ -105,8 +105,8 @@ Read [AGENTS.md](AGENTS.md) for package responsibilities, code rules, and verifi
 - PR titles and commits use Conventional Commits, for example `fix(core): fill() clears secure text fields on iOS`. Describe the user-visible outcome rather than an implementation detail such as "add null check."
 - Sign every commit with a GPG or SSH key so it shows as **Verified** on GitHub. See GitHub's guide to [signing commits](https://docs.github.com/en/authentication/managing-commit-signature-verification/signing-commits). To sign existing commits without changing their content or dropping merge commits:
   1. Fetch the PR's target branch: `git fetch https://github.com/mobile-next/mobilewright.git main` (replace `main` if the PR targets another branch).
-  2. Re-sign the commits that are not in it: `git filter-branch -f --commit-filter 'git commit-tree -S "$@"' FETCH_HEAD..HEAD`.
-  3. Check that `git diff @{1}` prints nothing, then push with `git push --force-with-lease`.
+  2. Re-sign the commits that are not in it: `git filter-branch -f --env-filter 'export GIT_COMMITTER_NAME="$(git config user.name)" GIT_COMMITTER_EMAIL="$(git config user.email)"' --commit-filter 'git commit-tree -S "$@"' FETCH_HEAD..HEAD`.
+  3. Check that `git diff @{1}` prints nothing, then push with `git push --force-with-lease --force-if-includes`, which refuses to overwrite remote commits your branch never included.
 - Keep **Allow edits by maintainers** enabled where available.
 - Use the [PR template](.github/pull_request_template.md). Include `Fixes #123` only when the PR resolves that issue; use a related-issue link otherwise, or omit it when no issue is required.
 - Under **Problem**, explain what fails and when. Under **Solution**, explain the resulting behavior, relevant tradeoffs, and any new API, option, or environment variable. Under **Evidence**, give observed verification results, device details where applicable, and any remaining gaps. Include inspected, sanitized before/after screenshots for inspector or report UI changes.
