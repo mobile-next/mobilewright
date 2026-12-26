@@ -256,11 +256,46 @@ export class Locator {
   /** Focus the element by tapping it, then replace its text; '' clears it. */
   private async _tapAndFill(text: string, timeout?: number): Promise<void> {
     await this._resolveAndTap(timeout);
+    await this._waitForFocusIfReported(timeout);
     await this.driver.fill(text);
 
     // Verify a clear actually emptied the field, rather than leaving residual text behind
     if (text === '' && (await this._currentValue()) !== '') {
       throw new LocatorError('Failed to clear element', this.strategy);
+    }
+  }
+
+  /**
+   * driver.fill() writes into whichever field has focus, so it must not run before the target
+   * has focus (#494). Wait for the target to report focus. If the platform never reports focus
+   * (the field is never focused in the hierarchy at all), skip the wait rather than fail every
+   * fill: a false here cannot be told apart from a platform that omits the flag.
+   */
+  private async _waitForFocusIfReported(timeout?: number): Promise<void> {
+    const effectiveTimeout = timeout ?? this.options.timeout ?? DEFAULT_TIMEOUT;
+    const pollInterval = this.options.pollInterval ?? DEFAULT_POLL_INTERVAL;
+    const deadline = Date.now() + effectiveTimeout;
+    let sawFocusFlagKey = false;
+
+    for (;;) {
+      const roots = await this.driver.getViewHierarchy();
+      const node = queryAll(roots, this.strategy)[0];
+      if (node?.isFocused === true) {
+        return;
+      }
+      if (node?.raw !== undefined && 'focused' in node.raw) {
+        sawFocusFlagKey = true;
+      }
+      if (Date.now() >= deadline) {
+        if (!sawFocusFlagKey) {
+          return;
+        }
+        throw new LocatorError(
+          `Locator: element did not take focus after ${effectiveTimeout}ms, so fill() would write into another field`,
+          this.strategy,
+        );
+      }
+      await sleep(pollInterval);
     }
   }
 
