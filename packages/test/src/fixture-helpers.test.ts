@@ -132,6 +132,7 @@ test.describe('connectOptionsFor', () => {
     const options = connectOptionsFor(
       { deviceId: 'd1', platform: 'ios', type: 'simulator' },
       { driver: 'drv' as any, timeout: 5, use: { actionTimeout: 1, appLaunchTimeout: 2, installTimeout: 3, animations: 'off' }, expect: { timeout: 4 } },
+      { args: { featureX: 'on' } },
     );
     expect(options).toEqual({
       platform: 'ios',
@@ -144,6 +145,7 @@ test.describe('connectOptionsFor', () => {
       appLaunchTimeout: 2,
       installTimeout: 3,
       deviceSettings: { animations: 'off' },
+      appLaunchOptions: { args: { featureX: 'on' } },
     });
   });
 });

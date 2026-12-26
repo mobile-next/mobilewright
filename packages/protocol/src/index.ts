@@ -7,3 +7,5 @@ export { gestureSequenceToTapActions } from './gesture.js';
 export type { TapAction } from './gesture.js';
 export { mobilecliWebViewBridge } from './mobilecli-webview.js';
 export type { MobilecliRpcCall, WebViewLogger } from './mobilecli-webview.js';
+export { toMobilecliLaunchParams } from './launch.js';
+export type { MobilecliLaunchParams } from './launch.js';

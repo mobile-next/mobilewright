@@ -43,6 +43,7 @@ const sidebars = {
         'guides/docker',
         'guides/geolocation',
         'guides/inspector',
+        'guides/launch-arguments',
         'guides/locators',
         'guides/mcp-to-ci',
         'guides/migrate-from-appium',

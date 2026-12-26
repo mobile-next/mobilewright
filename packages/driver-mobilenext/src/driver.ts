@@ -30,7 +30,7 @@ import type {
   ViewNode,
   WebViewBridge,
 } from '@mobilewright/protocol';
-import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion } from '@mobilewright/protocol';
+import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { FleetApiClient, type DeviceFilter } from './fleet-api.js';
 import { MobileNextTestObserver, type MobileNextTestResultConfig } from './observer.js';
@@ -450,6 +450,7 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       bundleId,
       ...(opts?.locales && { locales: opts.locales }),
       ...(opts?.activity && { activity: opts.activity }),
+      ...toMobilecliLaunchParams(this.requireSession().platform, opts),
     });
   }
 
