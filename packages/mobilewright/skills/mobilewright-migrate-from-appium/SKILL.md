@@ -55,6 +55,8 @@ Mobilewright tests are TypeScript or JavaScript. There is no Python, Java or C# 
    | `appium:bundleId`, `appium:appPackage` | `bundleId` |
    | `appium:appActivity` | Set `autoAppLaunch: false`. In `test.beforeEach`, call `device.launchApp(bundleId, { activity: '.MainActivity' })`. |
    | `appium:language`, `appium:locale` | Set `autoAppLaunch: false`. In `test.beforeEach`, call `device.launchApp(bundleId, { locales: ['fr-FR'] })`. |
+   | `appium:processArguments` (iOS) | `appLaunchOptions: { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }`. The pair `'-featureX', 'on'` becomes one key and value, without the `-`. A flag with no value, such as `--uitesting`, has no equivalent: tell the user. |
+   | `appium:optionalIntentArguments` (Android) | `appLaunchOptions: { args: { featureX: 'on' } }` for `--es featureX on`. All values are sent as strings. Typed extras such as `--ez` and `--ei` have no equivalent: tell the user. |
    | `appium:automationName`, `appium:newCommandTimeout` | Not needed. Leave them out. |
    | `appium:noReset`, `appium:fullReset` | `autoAppLaunch` starts the app again before each test. For clean app data, call `device.clearAppData(bundleId)` and then `device.launchApp(bundleId)`. Clearing the data stops the app. |
    | The Appium server URL, or the cloud hub URL | `driver`. The default is a local device (section 7). |
@@ -140,6 +142,7 @@ The test runner connects the device and launches the app, so the test has no `dr
 | `WebDriverWait(driver, 10).until(...)` | Delete it, or replace it with an `expect()` on the condition (section 6). |
 | `time.sleep(2)` | An `expect()` or `expect.poll()` on what the sleep waits for (section 6). |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
+| `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
