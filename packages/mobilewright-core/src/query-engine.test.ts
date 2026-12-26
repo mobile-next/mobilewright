@@ -836,3 +836,40 @@ test.describe('Jetpack Compose alert role', () => {
     expect(queryAll([dialogPane, bottomSheetPane], { kind: 'role', value: 'alert' })).toEqual([dialogPane]);
   });
 });
+
+test.describe('duplicate child copies (#495)', () => {
+  const b = { x: 64, y: 73, width: 302, height: 28 };
+
+  test('a sole child copying its parent is not counted twice', () => {
+    const roots: ViewNode[] = [
+      node({
+        type: 'StaticText', label: 'Page title', bounds: b,
+        children: [node({ type: 'StaticText', label: 'Page title', bounds: b })],
+      }),
+    ];
+    expect(queryAll(roots, { kind: 'text', value: 'Page title', exact: true })).toHaveLength(1);
+  });
+
+  test('a real nested match with different bounds is still counted', () => {
+    const roots: ViewNode[] = [
+      node({
+        type: 'Button', label: 'Outer', bounds: b,
+        children: [node({ type: 'Button', label: 'Outer', bounds: { ...b, width: 100 } })],
+      }),
+    ];
+    expect(queryAll(roots, { kind: 'role', value: 'button' })).toHaveLength(2);
+  });
+
+  test('a copy among several siblings is not treated as a duplicate', () => {
+    const roots: ViewNode[] = [
+      node({
+        type: 'Button', label: 'Row', bounds: b,
+        children: [
+          node({ type: 'Button', label: 'Row', bounds: b }),
+          node({ type: 'Text', label: 'other', bounds: b }),
+        ],
+      }),
+    ];
+    expect(queryAll(roots, { kind: 'role', value: 'button' })).toHaveLength(2);
+  });
+});
