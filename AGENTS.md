@@ -77,5 +77,5 @@ Every commit in a pull request must be signed with a GPG or SSH key and show as 
 
 - Before the first commit, check `git config --get commit.gpgsign` and `git config --get user.signingkey`. If signing is not configured, stop and ask the user to set it up; do not commit unsigned and do not configure a key yourself.
 - Never bypass signing: no `--no-gpg-sign` and no `-c commit.gpgsign=false`. If signing fails, report the error instead of retrying unsigned.
-- Before pushing, list unsigned commits with `git rev-list origin/main..HEAD | while read c; do git cat-file commit $c | grep -q '^gpgsig' || echo "unsigned: $c"; done`. Sign them with `git rebase --exec 'git commit --amend --no-edit -S' origin/main`.
+- Before pushing, fetch the PR's target branch with `git fetch https://github.com/mobile-next/mobilewright.git main` (replace `main` if the PR targets another branch), then list unsigned commits with `git rev-list FETCH_HEAD..HEAD | while read c; do git cat-file commit $c | sed '/^$/q' | grep -q '^gpgsig' || echo "unsigned: $c"; done`. If any are listed, sign them as described in [CONTRIBUTING.md](CONTRIBUTING.md#pull-request-conventions).
 - After pushing, confirm GitHub verifies each commit: `gh api repos/mobile-next/mobilewright/commits/<sha> --jq .commit.verification.verified` must print `true`.
