@@ -1,2 +1,2 @@
 export { test, expect } from './fixtures.js';
-export type { Role } from '@mobilewright/core';
+export type { Role, Route, Request } from '@mobilewright/core';

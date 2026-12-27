@@ -47,6 +47,7 @@ const sidebars = {
         'guides/locators',
         'guides/mcp-to-ci',
         'guides/migrate-from-appium',
+        'guides/network-interception',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',

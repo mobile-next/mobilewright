@@ -64,13 +64,23 @@ interface StepCarrier {
 // Called with the ExpectError of a failed expect.soft() assertion. The test runner
 // installs a handler that records the failure and lets the test continue; without
 // a runner, soft failures throw like hard ones.
-export type SoftFailureHandler = (error: ExpectError) => void;
+export type SoftFailureHandler = (error: Error) => void;
 
 // module-level hook, only one runner per process
 let softFailureHandler: SoftFailureHandler = (error) => { throw error; };
 
 export function setSoftFailureHandler(handler: SoftFailureHandler): void {
   softFailureHandler = handler;
+}
+
+/** Fail the running test with an error from a background callback. Returns false when no test runner takes it. */
+export function reportSoftFailure(error: Error): boolean {
+  try {
+    softFailureHandler(error);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ValueAssertions (plain values, e.g. expect(42).toBe(42)) has no locator/page to
