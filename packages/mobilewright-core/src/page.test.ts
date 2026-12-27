@@ -3,6 +3,7 @@ import type { StepFn } from './locator.js';
 import { Page } from './page.js';
 import { WebLocator } from './web-locator.js';
 import { expect } from './expect.js';
+import { getByAltTextSelector, getByTitleSelector } from './playwright-engine.js';
 import { fakeWebViewSession } from './fake-webview-session.js';
 
 // A step function that records the title of every step it wraps, then runs the body.
@@ -213,6 +214,18 @@ test.describe('Page locator factories', () => {
     const page = await Page.attach(session);
     const loc = page.getByTestId('submit-btn');
     playwrightExpect(loc instanceof WebLocator).toBe(true);
+  });
+
+  test('getByAltText() passes exact on to the alt selector', async () => {
+    const { session, evaluateCalls } = fakeWebViewSession({ evaluateAlways: 0 });
+    await new Page(session).getByAltText('logo', { exact: true }).count();
+    playwrightExpect(evaluateCalls[0]).toContain(`parseSelector(${JSON.stringify(getByAltTextSelector('logo', { exact: true }))})`);
+  });
+
+  test('getByTitle() passes exact on to the title selector', async () => {
+    const { session, evaluateCalls } = fakeWebViewSession({ evaluateAlways: 0 });
+    await new Page(session).getByTitle('Close', { exact: true }).count();
+    playwrightExpect(evaluateCalls[0]).toContain(`parseSelector(${JSON.stringify(getByTitleSelector('Close', { exact: true }))})`);
   });
 });
 

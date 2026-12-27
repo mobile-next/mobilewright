@@ -68,7 +68,7 @@ export function renderSnapshot(roots: ViewNode[]): SnapshotResult {
   function visit(node: ViewNode, depth: number): void {
     counter += 1;
     const ref = `e${counter}`;
-    refs[ref] = { bounds: node.bounds, locator: locatorForNode(node) };
+    refs[ref] = { bounds: node.bounds, locator: locatorForNode(node, roots) };
     nodes.set(node, ref);
     const printed = isInteresting(node, roleOf(node));
     if (printed) {

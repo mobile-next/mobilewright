@@ -73,6 +73,7 @@ You can override the following settings per-test or per-project, in addition to 
 | `installApps` | `string \| string[]` | App paths (APK/IPA) to install before launching |
 | `autoAppLaunch` | `boolean` | Automatically launch the app after connecting. Default: `true` |
 | `animations` | `'on' \| 'off'` | Toggle system animations on the device for stable screenshots (set under `use`). If omitted, then no change — the device is left as-is. |
+| `appLaunchOptions` | `{ args?, env? }` | Arguments and environment the app is launched with (set under `use`). See [Launch Arguments and Environment](../guides/launch-arguments.md) |
 | `viewTree` | `'on-failure' \| 'off'` | Attach the accessibility view tree as JSON to the report when a test fails. Default: `'off'` |
 | `screenshot` | `'on' \| 'only-on-failure' \| 'on-first-failure' \| 'off'` | Attach a device screenshot to the report: after every test, after every failure, only after a failure on the first try (not on retries), or never. Default: `'only-on-failure'` |
 

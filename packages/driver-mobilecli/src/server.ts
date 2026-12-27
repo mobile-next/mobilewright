@@ -1,7 +1,10 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import createDebug from 'debug';
 import WebSocket from 'ws';
 import { resolveMobilecliBinary } from './resolve-binary.js';
+
+const debug = createDebug('mw:driver-mobilecli');
 
 const HEALTH_CHECK_TIMEOUT = 5_000;
 const SERVER_START_TIMEOUT = 10_000;
@@ -39,7 +42,7 @@ export async function startMobilecliServer(opts?: {
     throw new Error(`mobilecli binary not found at ${opts.binaryPath}`);
   }
 
-  const verbose = !!process.env['DEBUG'];
+  const verbose = debug.enabled;
   const serverArgs = ['server', 'start', '--listen', `localhost:${port}`];
   if (verbose) {
     serverArgs.push('--verbose');
@@ -51,7 +54,7 @@ export async function startMobilecliServer(opts?: {
   });
   // Always drain mobilecli's stdio: an unconsumed pipe buffer fills and then
   // blocks the server's next log write (a single large log line would hang it).
-  // Forward to our stderr only when debugging (DEBUG set).
+  // Forward to our stderr only when DEBUG enables mw:driver-mobilecli.
   const drain = (chunk: Buffer): void => {
     if (verbose) {
       process.stderr.write(chunk);

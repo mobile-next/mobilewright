@@ -7,8 +7,10 @@ import {
   bootstrapScript,
   evaluateWithEngine,
   FRAME_ENGINE_SOURCE_MISSING,
+  getByAltTextSelector,
   getByRoleSelector,
   getByTestIdSelector,
+  getByTitleSelector,
   INJECTED_SOURCE,
   installFrameScope,
   scopedEngineExpr,
@@ -64,6 +66,22 @@ test.describe('frame locator selectors', () => {
     playwrightExpect(role).toContain(`parseSelector(${JSON.stringify(getByRoleSelector('button', { name: 'OK' }))})`);
     const testId = await countExpr(frame.getByTestId('save'), evaluateCalls);
     playwrightExpect(testId).toContain(`parseSelector(${JSON.stringify(getByTestIdSelector(TEST_ID_ATTR, 'save'))})`);
+  });
+
+  test('getByAltText inside a frame passes exact on to the alt selector', async () => {
+    const { session, evaluateCalls } = fakeWebViewSession({ evaluateAlways: 0 });
+    const frame = new Page(session).frameLocator('#app');
+    const expr = await countExpr(frame.getByAltText('logo', { exact: true }), evaluateCalls);
+    playwrightExpect(expr).toContain('window.__mwFrameScope(["#app"])');
+    playwrightExpect(expr).toContain(`parseSelector(${JSON.stringify(getByAltTextSelector('logo', { exact: true }))})`);
+  });
+
+  test('getByTitle inside a frame passes exact on to the title selector', async () => {
+    const { session, evaluateCalls } = fakeWebViewSession({ evaluateAlways: 0 });
+    const frame = new Page(session).frameLocator('#app');
+    const expr = await countExpr(frame.getByTitle('Close', { exact: true }), evaluateCalls);
+    playwrightExpect(expr).toContain('window.__mwFrameScope(["#app"])');
+    playwrightExpect(expr).toContain(`parseSelector(${JSON.stringify(getByTitleSelector('Close', { exact: true }))})`);
   });
 
   test('nested frame locators enter each iframe in turn', async () => {

@@ -3,7 +3,7 @@
 // and reuses its ROLE_TYPE_MAP so role derivation cannot drift from role matching.
 
 import type { ViewNode } from '@mobilewright/protocol';
-import { ROLE_TYPE_MAP, bareTypeName, queryAll } from '@mobilewright/core';
+import { ROLE_TYPE_MAP, bareTypeName, labelOf, queryAll } from '@mobilewright/core';
 
 // core declares ROLE_TYPE_MAP `as const`, so each value is a readonly tuple of
 // string literals. Widen to plain strings once, here, so membership can be tested
@@ -15,11 +15,12 @@ const ROLE_TYPES: [string, readonly string[]][] = Object.entries(ROLE_TYPE_MAP);
 // from one would hand the user a locator matching much of the tree.
 const TYPES_TOO_GENERIC_TO_SUGGEST = new Set(['other']);
 
-/** Discriminated union of the four locator strategies mobilewright supports. */
+/** Discriminated union of the locator strategies the Inspector suggests. */
 export type Locator =
   | { kind: 'testId'; value: string }
   | { kind: 'role';   value: string; name: string | undefined }
   | { kind: 'label';  value: string }
+  | { kind: 'placeholder'; value: string }
   | { kind: 'text';   value: string };
 
 export interface ElementEntry {
@@ -64,11 +65,14 @@ function deriveRole(node: ViewNode): string | null {
  * Empty array when no supported locator field is present.
  */
 export function deriveLocators(node: ViewNode): Locator[] {
-  const locators: Locator[] = [];
-
   const testId = node.key || node.identifier || node.resourceId;
-  if (testId) locators.push({ kind: 'testId', value: testId });
+  const testIdLocators: Locator[] = testId ? [{ kind: 'testId', value: testId }] : [];
 
+  if (isEditable(node)) {
+    return [...testIdLocators, ...deriveTextFieldLocators(node)];
+  }
+
+  const locators = testIdLocators;
   const role = deriveRole(node);
   if (role) {
     const name = node.label || node.text || undefined;
@@ -81,6 +85,26 @@ export function deriveLocators(node: ViewNode): Locator[] {
   if (text) locators.push({ kind: 'text', value: text });
 
   return locators;
+}
+
+/**
+ * Locators for a text field, after its test ID. What the field contains (its text and value)
+ * changes as soon as someone types, so it never names the field and is never offered as a text
+ * locator. Priority: role named by the label > label > placeholder > role alone.
+ */
+function deriveTextFieldLocators(node: ViewNode): Locator[] {
+  // The label the query engine matches a text field's name against, so the two cannot drift;
+  // it covers a Jetpack Compose field, whose floating label is a child node.
+  const name = labelOf(node) || undefined;
+  const placeholder: Locator[] = node.placeholder ? [{ kind: 'placeholder', value: node.placeholder }] : [];
+  // Without a label the role is not named, and so matches every text field: .nth() tells them apart.
+  const labelled: Locator[] = [{ kind: 'role', value: 'textfield', name }];
+  if (node.label) {
+    labelled.push({ kind: 'label', value: node.label });
+  }
+  // iOS can report the placeholder as the label too; the placeholder is then the surer of the two.
+  const isPlaceholderFirst = name === undefined || name === node.placeholder;
+  return isPlaceholderFirst ? [...placeholder, ...labelled] : [...labelled, ...placeholder];
 }
 
 /** Keep single-locator derive for backward compat — returns highest priority match or null. */
@@ -123,7 +147,10 @@ function preferUniqueRolesOverDuplicateTestIds(entries: ElementEntry[]): Element
       continue;
     }
     const role = roleLocatorOf(locators);
-    const hasUniqueRole = role !== undefined && roleCounts.get(roleKey(role)) === 1;
+    // A text field without a name is located by its role alone, which matches every text field,
+    // named or not; counting role keys cannot tell that it is unique.
+    const isBareTextField = role?.value === 'textfield' && role.name === undefined;
+    const hasUniqueRole = role !== undefined && !isBareTextField && roleCounts.get(roleKey(role)) === 1;
     groupCanUseRoles.set(locator.value, (groupCanUseRoles.get(locator.value) ?? true) && hasUniqueRole);
   }
 

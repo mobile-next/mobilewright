@@ -208,12 +208,12 @@ export class MobileWebViewPage {
     return this.locatorFor(getByTestIdSelector(TEST_ID_ATTR, testId));
   }
 
-  getByAltText(text: string | RegExp): Locator {
-    return this.locatorFor(getByAltTextSelector(text));
+  getByAltText(text: string | RegExp, opts?: { exact?: boolean }): Locator {
+    return this.locatorFor(getByAltTextSelector(text, { exact: opts?.exact }));
   }
 
-  getByTitle(text: string | RegExp): Locator {
-    return this.locatorFor(getByTitleSelector(text));
+  getByTitle(text: string | RegExp, opts?: { exact?: boolean }): Locator {
+    return this.locatorFor(getByTitleSelector(text, { exact: opts?.exact }));
   }
 
   // ─── Page-level methods ──────────────────────────────────────

@@ -37,8 +37,8 @@ await screen.getByText('Message').longPress({ duration: 1_500 });
 `fill` focuses the field, clears any existing text, then types the new value. Use `clear` on its own to empty a field without typing.
 
 ```ts
-await screen.getByRole('textbox', { name: 'Email' }).fill('user@example.com');
-await screen.getByRole('textbox', { name: 'Email' }).clear();
+await screen.getByRole('textfield', { name: 'Email' }).fill('user@example.com');
+await screen.getByRole('textfield', { name: 'Email' }).clear();
 ```
 
 `fill` clears first, so you don't need to call `clear` before it. If the field can't be emptied, `fill` and `clear` throw rather than silently appending to leftover text.
@@ -46,7 +46,7 @@ await screen.getByRole('textbox', { name: 'Email' }).clear();
 The typed text is part of the step title, so it shows in the HTML report and in results uploaded by a reporter. Pass `mask: true` for passwords and other secrets, and the step reads `locator.fill(***)` instead. It only changes the step title: a screenshot, video or view tree attached on failure still shows whatever the field displays.
 
 ```ts
-await screen.getByRole('textbox', { name: 'Password' }).fill(process.env.PASSWORD!, { mask: true });
+await screen.getByRole('textfield', { name: 'Password' }).fill(process.env.PASSWORD!, { mask: true });
 ```
 
 ### Check and uncheck

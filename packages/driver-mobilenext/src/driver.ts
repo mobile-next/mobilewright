@@ -6,6 +6,7 @@ import type {
   AppInfo,
   ConnectionConfig,
   DeviceInfo,
+  DeviceSettings,
   DeviceState,
   DeviceType,
   Geolocation,
@@ -27,8 +28,9 @@ import type {
   SwipeOptions,
   TestObserver,
   ViewNode,
+  WebViewBridge,
 } from '@mobilewright/protocol';
-import { gestureSequenceToTapActions, parseOsVersion } from '@mobilewright/protocol';
+import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { FleetApiClient, type DeviceFilter } from './fleet-api.js';
 import { MobileNextTestObserver, type MobileNextTestResultConfig } from './observer.js';
@@ -290,6 +292,10 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
     debug('disconnected');
   }
 
+  async applyDeviceSettings(settings: DeviceSettings): Promise<void> {
+    await this.call('device.settings.apply', { ...settings });
+  }
+
   // ─── UI hierarchy ───────────────────────────────────────────
 
   async getViewHierarchy(): Promise<ViewNode[]> {
@@ -444,6 +450,7 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       bundleId,
       ...(opts?.locales && { locales: opts.locales }),
       ...(opts?.activity && { activity: opts.activity }),
+      ...toMobilecliLaunchParams(this.requireSession().platform, opts),
     });
   }
 
@@ -488,6 +495,12 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
   }
 
   async uninstallApp(bundleId: string): Promise<void> {
+    // Removing an app that is not installed is not an error, same as driver-mobilecli.
+    const installed = (await this.listApps()).some((app) => app.bundleId === bundleId);
+    if (!installed) {
+      debug('%s is not installed, nothing to uninstall', bundleId);
+      return;
+    }
     await this.call('device.apps.uninstall', { bundleId });
   }
 
@@ -579,6 +592,14 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
       });
     }
     return this.fleetSessionPromise;
+  }
+
+  // ─── WebView ────────────────────────────────────────────────
+
+  // Cloud devices run the mobilecli agent, and the cloud forwards every device.*
+  // call to it, so webviews are driven the same way as on a local device.
+  get webViewBridge(): WebViewBridge {
+    return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
   }
 
   // ─── Helpers ────────────────────────────────────────────────

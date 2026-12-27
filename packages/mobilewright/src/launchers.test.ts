@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
-import type { ConnectionConfig, DeviceInfo, MobilewrightDriver } from '@mobilewright/protocol';
-import { ios, terminateAppIfRunning } from './launchers.js';
+import type { ConnectionConfig, DeviceInfo, LaunchOptions, MobilewrightDriver } from '@mobilewright/protocol';
+import { connectDevice, ios, terminateAppIfRunning } from './launchers.js';
 
 function createDeviceWhoseTerminateFails(message: string) {
   return {
@@ -52,5 +52,33 @@ test.describe('launch()', () => {
     expect(connections[0].deviceId).toBe('sim-1');
     expect(connections[0].deviceType).toBe('simulator');
     expect(connections[0].deviceName).toBe('iPhone');
+  });
+});
+
+test.describe('connectDevice', () => {
+  function driverRecordingLaunches(): { driver: MobilewrightDriver; launches: Array<LaunchOptions | undefined> } {
+    const launches: Array<LaunchOptions | undefined> = [];
+    const driver: Partial<MobilewrightDriver> = {
+      connect: async () => ({ deviceId: 'device1', platform: 'ios' }),
+      launchApp: async (_bundleId, opts) => {
+        launches.push(opts);
+      },
+      getForegroundApp: async () => ({ bundleId: 'com.example' }),
+    };
+    return { driver: driver as MobilewrightDriver, launches };
+  }
+
+  test('appLaunchOptions reach a launch that passes no options, like the one before each test', async () => {
+    const { driver, launches } = driverRecordingLaunches();
+    const device = await connectDevice({
+      platform: 'ios',
+      deviceId: 'device1',
+      driver,
+      appLaunchOptions: { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } },
+    });
+
+    await device.launchApp('com.example');
+
+    expect(launches).toEqual([{ args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }]);
   });
 });

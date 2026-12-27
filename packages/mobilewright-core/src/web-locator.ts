@@ -263,12 +263,12 @@ export class MobileWebViewLocator {
     return this.child(getByTestIdSelector(TEST_ID_ATTR, testId));
   }
 
-  getByAltText(text: string | RegExp): MobileWebViewLocator {
-    return this.child(getByAltTextSelector(text));
+  getByAltText(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.child(getByAltTextSelector(text, { exact: opts?.exact }));
   }
 
-  getByTitle(text: string | RegExp): MobileWebViewLocator {
-    return this.child(getByTitleSelector(text));
+  getByTitle(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.child(getByTitleSelector(text, { exact: opts?.exact }));
   }
 
   // ─── Frames ──────────────────────────────────────────────────
@@ -684,12 +684,12 @@ export class MobileWebViewFrameLocator {
     return this.content.getByTestId(testId);
   }
 
-  getByAltText(text: string | RegExp): MobileWebViewLocator {
-    return this.content.getByAltText(text);
+  getByAltText(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.content.getByAltText(text, opts);
   }
 
-  getByTitle(text: string | RegExp): MobileWebViewLocator {
-    return this.content.getByTitle(text);
+  getByTitle(text: string | RegExp, opts?: { exact?: boolean }): MobileWebViewLocator {
+    return this.content.getByTitle(text, opts);
   }
 
   // A nested iframe inside this one.

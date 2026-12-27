@@ -43,11 +43,22 @@ const sidebars = {
         'guides/docker',
         'guides/geolocation',
         'guides/inspector',
+        'guides/launch-arguments',
         'guides/locators',
         'guides/mcp-to-ci',
+        'guides/migrate-from-appium',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',
+      ],
+    },
+    {
+      type: 'category',
+      label: 'Frameworks',
+      collapsed: false,
+      items: [
+        'frameworks/flutter',
+        'frameworks/kotlin-multiplatform',
       ],
     },
     {

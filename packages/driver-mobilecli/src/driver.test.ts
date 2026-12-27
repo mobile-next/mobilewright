@@ -242,6 +242,33 @@ test.describe('MobilecliDriver.launchApp()', () => {
     });
   });
 
+  test('sends args and env to an iOS app as launch arguments and environment', async () => {
+    const driver = createDriverWithSession({ platform: 'ios', deviceType: 'simulator' });
+    const calls = recordRpc(driver, {});
+
+    await driver.launchApp('com.example.app', { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } });
+
+    expect(launchCallParams(calls)).toEqual({
+      deviceId: SIMULATOR_DEVICE_ID,
+      bundleId: 'com.example.app',
+      args: ['-featureX', 'on'],
+      env: { LOG_LEVEL: 'debug' },
+    });
+  });
+
+  test('sends args to an Android app as key=value and leaves env out', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    const calls = recordRpc(driver, {});
+
+    await driver.launchApp('com.example.app', { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } });
+
+    expect(launchCallParams(calls)).toEqual({
+      deviceId: SIMULATOR_DEVICE_ID,
+      bundleId: 'com.example.app',
+      args: ['featureX=on'],
+    });
+  });
+
   test('omits activity from device.apps.launch when not provided', async () => {
     const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
     const calls = recordRpc(driver, {});

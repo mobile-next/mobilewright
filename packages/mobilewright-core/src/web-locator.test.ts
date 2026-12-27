@@ -149,6 +149,20 @@ test.describe('WebLocator chaining getters', () => {
     playwrightExpect(evaluateCalls[0]).toContain(`parseSelector(${JSON.stringify('.toolbar >> ' + getByTitleSelector('Close'))})`);
   });
 
+  test('getByAltText passes exact on to the alt selector', async () => {
+    const { session, evaluateCalls } = sessionAlwaysReturning(0);
+    const loc = new WebLocator(session, '.gallery');
+    await loc.getByAltText('logo', { exact: true }).count();
+    playwrightExpect(evaluateCalls[0]).toContain(`parseSelector(${JSON.stringify('.gallery >> ' + getByAltTextSelector('logo', { exact: true }))})`);
+  });
+
+  test('getByTitle passes exact on to the title selector', async () => {
+    const { session, evaluateCalls } = sessionAlwaysReturning(0);
+    const loc = new WebLocator(session, '.toolbar');
+    await loc.getByTitle('Close', { exact: true }).count();
+    playwrightExpect(evaluateCalls[0]).toContain(`parseSelector(${JSON.stringify('.toolbar >> ' + getByTitleSelector('Close', { exact: true }))})`);
+  });
+
   test('last() composes an nth=-1 selector', async () => {
     const { session, evaluateCalls } = sessionAlwaysReturning(0);
     const loc = new WebLocator(session, '.btn');

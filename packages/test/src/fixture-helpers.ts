@@ -1,7 +1,7 @@
 import { existsSync, openSync, readSync, closeSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { PlaywrightWorkerOptions } from '@playwright/test';
-import type { AllocatedDevice, Platform } from '@mobilewright/protocol';
+import type { AllocatedDevice, AppLaunchOptions, Platform } from '@mobilewright/protocol';
 import { DEFAULT_INSTALL_TIMEOUT, DEFAULT_ALLOCATION_TIMEOUT, toArray, type MobilewrightConfig } from 'mobilewright';
 
 type VideoOption = PlaywrightWorkerOptions['video'] | undefined;
@@ -86,7 +86,7 @@ export function annotationsForDevice(handle: AllocatedDevice): Annotation[] {
   ];
 }
 
-export function connectOptionsFor(handle: AllocatedDevice, merged: MobilewrightConfig) {
+export function connectOptionsFor(handle: AllocatedDevice, merged: MobilewrightConfig, appLaunchOptions?: AppLaunchOptions) {
   return {
     platform: handle.platform,
     deviceId: handle.deviceId,
@@ -98,6 +98,7 @@ export function connectOptionsFor(handle: AllocatedDevice, merged: MobilewrightC
     appLaunchTimeout: merged.use?.appLaunchTimeout,
     installTimeout: merged.use?.installTimeout ?? DEFAULT_INSTALL_TIMEOUT,
     deviceSettings: { animations: merged.use?.animations },
+    appLaunchOptions,
   };
 }
 

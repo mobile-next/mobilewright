@@ -428,6 +428,8 @@ main {
 .badge-testId { background: var(--c-badge-testid-bg); color: var(--c-badge-testid); }
 .badge-role   { background: var(--c-badge-role-bg);   color: var(--c-badge-role); }
 .badge-label  { background: var(--c-badge-label-bg);  color: var(--c-badge-label); }
+/* A placeholder is a kind of label: same colors. */
+.badge-placeholder { background: var(--c-badge-label-bg); color: var(--c-badge-label); }
 .badge-text   { background: var(--c-badge-text-bg);   color: var(--c-badge-text); }
 .badge-none   { background: var(--c-badge-none-bg);   color: var(--c-badge-none); }
 
@@ -758,6 +760,22 @@ main {
 
 /* The image is hidden whenever a placeholder shows (no device, connecting, no screenshot yet). */
 #screenshot-pane:has(#screenshot-img[hidden]) #device-toolbar { display: none; }
+
+/* Typed into over a text field on the screenshot; Enter fills the field on the device. */
+#inline-fill {
+  position: absolute;
+  box-sizing: border-box;
+  min-width: 140px;
+  min-height: 26px;
+  padding: 0 8px;
+  background: var(--c-bg);
+  color: var(--c-text);
+  border: 2px solid var(--c-accent);
+  border-radius: 4px;
+  font: 13px 'SF Mono', Menlo, Monaco, monospace;
+}
+
+#inline-fill:focus { outline: none; }
 
 /* The element under the pointer; clicks pass through to the screenshot. */
 .hover-rect {
