@@ -17,6 +17,8 @@ class FakeDevice {
   readonly answers: Record<string, Answer> = {};
   foreground = 'home';
   attachError: Error | undefined;
+  /** The session is gone before attach() returns. */
+  attachLoses: Error | undefined;
   closeError: Error | undefined;
   /** An answer finds the session gone. */
   answerLoses: Error | undefined;
@@ -59,6 +61,9 @@ class FakeDevice {
           throw this.attachError;
         }
         this.callbacks = callbacks;
+        if (this.attachLoses) {
+          callbacks.onSessionLost(this.attachLoses);
+        }
         const answer = (action: Answer[0]) => async (id: string, details?: unknown): Promise<void> => {
           await Promise.resolve();
           if (this.answerLoses) {
@@ -831,6 +836,21 @@ test.describe('app lifecycle', () => {
       expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
       await fake.device.disconnect();
       expect(failures).toEqual([]);
+    });
+  }
+
+  for (const launches of [true, false]) {
+    test(`interception lost to an install before route() returns still fails the test, with ${launches ? 'a launched app' : 'the app in front'}`, async () => {
+      const failures = recordFailures();
+      const fake = launches ? await launched() : new FakeDevice();
+      fake.foreground = APP;
+      await fake.device.installApp('app.apk');
+      fake.attachLoses = new Error('network session failed');
+      await fake.device.route('**', answerWith('mock'));
+
+      await fake.device.disconnect();
+
+      expect(failures.map((error) => error.message)).toEqual([expect.stringMatching(/installApp\(\) ended the interception.*network session failed/)]);
     });
   }
 

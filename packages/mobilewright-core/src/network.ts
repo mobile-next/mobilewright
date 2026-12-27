@@ -598,7 +598,10 @@ export class Network {
     try {
       const front = await this.driver.getForegroundApp();
       await this.attach(front.bundleId);
-      this.bundleId = front.bundleId;
+      // not when it was lost again already
+      if (this.session) {
+        this.bundleId = front.bundleId;
+      }
     } catch (error) {
       if (error instanceof InterceptionUnavailableError) {
         throw error;
@@ -638,9 +641,10 @@ export class Network {
       },
     });
     session = await attached;
-    if (!isLost) {
-      this.session = session;
+    if (isLost) {
+      return;
     }
+    this.session = session;
     this.waitReason = undefined;
   }
 
