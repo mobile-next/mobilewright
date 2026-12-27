@@ -1,11 +1,10 @@
 import createDebug from 'debug';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { InterceptionUnavailableError, type MobilewrightDriver, type NetworkSession, type PausedRequest } from '@mobilewright/protocol';
+import { InterceptionUnavailableError, RequestCanceledError, type MobilewrightDriver, type NetworkSession, type PausedRequest } from '@mobilewright/protocol';
 import { APIResponse, withLowerCaseNames } from './api-response.js';
 import { reportSoftFailure } from './expect.js';
 import { sleep } from './sleep.js';
-import { raceWithTimeout } from './timeout.js';
 import { globToRegExp, isURLPattern, type UrlPatternLike } from './url-match.js';
 
 const debug = createDebug('mw:network');
@@ -67,6 +66,11 @@ export interface RequestOverrides {
 export interface FetchOptions extends RequestOverrides {
   /** In milliseconds. Default: 30000. 0 waits without a limit. */
   timeout?: number;
+  /**
+   * A string or a Buffer is sent as it is, but a string that is not JSON becomes one when the content type is JSON.
+   * Anything else but undefined is sent as JSON. Sets a missing `content-type`.
+   */
+  postData?: unknown;
 }
 
 export interface FulfillOptions {
@@ -83,6 +87,15 @@ export interface FulfillOptions {
   json?: unknown;
   /** Responds with this file. The content type is inferred from its extension. */
   path?: string;
+}
+
+function isParsable(json: string): boolean {
+  try {
+    JSON.parse(json);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** A request the app made. */
@@ -137,12 +150,33 @@ export class Request {
     }
   }
 
-  /** The request with further changes, which it does not get itself. @internal */
-  _with(overrides: RequestOverrides): Request {
+  /** What the app asked for, whatever the handlers changed. @internal */
+  get _originalMethod(): string {
+    return this.paused.method;
+  }
+
+  /** The request with the changes of fetch(), which it does not get itself. @internal */
+  _forFetch({ postData, ...overrides }: RequestOverrides): Request {
     const changed = new Request(this.paused);
     Object.assign(changed.overrides, this.overrides);
     changed._override(overrides);
+    if (postData !== undefined) {
+      changed.setFetchBody(postData);
+    }
     return changed;
+  }
+
+  /** Playwright's route.fetch() treats `postData` unlike continue(), which ignores falsy values and sets no content type. */
+  private setFetchBody(postData: unknown): void {
+    const headers = this.headers();
+    const contentType = headers['content-type'];
+    const isText = typeof postData === 'string';
+    const isJsonExpected = contentType?.split(';')[0].trim().toLowerCase() === 'application/json';
+    const isJson = !Buffer.isBuffer(postData) && (!isText || (isJsonExpected && !isParsable(postData)));
+    this._override({ postData: isJson ? JSON.stringify(postData) : postData });
+    if (contentType === undefined) {
+      this.overrides.headers = { ...headers, 'content-type': isJson ? 'application/json' : 'application/octet-stream' };
+    }
   }
 
   /** @internal */
@@ -200,6 +234,9 @@ export class Route {
   /** @internal */
   _isAnswered = false;
   private wasFetched = false;
+  private readonly fetches = new Set<AbortController>();
+  /** Set once the app has cancelled the request. Every later fetch() rejects with this very error. @internal */
+  _cancellation: RequestCanceledError | undefined;
   private isHandlerRunning = false;
   private lastAnswer: Promise<void> | undefined;
   /** The route whose handler has the request, or had it last. @internal */
@@ -253,21 +290,51 @@ export class Route {
     if (!this.finish) {
       throw new Error('Route is already handled! route.fetch() has to come before the answer, because the app sends the request');
     }
-    const request = this._request._with(overrides);
+    const request = this._request._forFetch(overrides);
     const changes = request._changes();
+    if (this._cancellation) {
+      throw this._cancellation;
+    }
     this.wasFetched = true;
-    const fetched = this._session.fetch(this.id, changes);
+    const controller = new AbortController();
+    const { signal } = controller;
+    const aborted = new Promise<never>((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
     const isLimited = timeout > 0 && timeout <= MAX_TIMEOUT_MS;
-    const response = await (isLimited
-      ? raceWithTimeout(fetched, timeout, `route.fetch(): Timeout ${timeout}ms exceeded while waiting for the response to ${request.method()} ${request.url()}`)
-      : fetched);
-    return new APIResponse<T>(response);
+    const timer = isLimited
+      ? setTimeout(() => {
+        controller.abort(new Error(`route.fetch(): Timeout ${timeout}ms exceeded while waiting for the response to ${request.method()} ${request.url()}`));
+      }, timeout)
+      : undefined;
+    this.fetches.add(controller);
+    try {
+      const response = await Promise.race([this._session.fetch(this.id, changes, { signal }), aborted]);
+      return new APIResponse<T>(response);
+    } catch (error) {
+      if (error instanceof RequestCanceledError) {
+        this._cancellation ??= error;
+        throw this._cancellation;
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+      this.fetches.delete(controller);
+    }
+  }
+
+  /** The app is about to be stopped, which ends its requests. @internal */
+  _cancel(): void {
+    this._cancellation ??= new RequestCanceledError('route.fetch(): the app was stopped or launched again, which cancelled the request');
+    for (const controller of this.fetches) {
+      controller.abort(this._cancellation);
+    }
   }
 
   /** Answer with the given response. Unless it comes from `fetch()`, the request does not reach the server. */
   fulfill(options: FulfillOptions = {}): Promise<void> {
     return this.answer(async () => {
-      const response = await toResponse(options);
+      const response = await toResponse(options, this._request._originalMethod);
       await this._session.fulfill(this.id, response);
     });
   }
@@ -395,7 +462,7 @@ export class Route {
   }
 }
 
-async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSession['fulfill']>[1]> {
+async function toResponse(options: FulfillOptions, requestMethod: string): Promise<Parameters<NetworkSession['fulfill']>[1]> {
   const { response, contentType, json, path } = options;
   if (json !== undefined && options.body !== undefined) {
     throw new Error('Can specify either body or json parameters');
@@ -403,8 +470,9 @@ async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSe
   const status = options.status ?? response?.status() ?? 200;
   const fetchedHeaders = response?.headers() ?? {};
   const headers = withLowerCaseNames(options.headers ?? fetchedHeaders);
-  // the fetched body may still be compressed, any other one is not
-  let encoding = options.headers && json === undefined ? headers['content-encoding'] : undefined;
+  // the fetched body may still be compressed, and so may a Buffer or file the test gives, but no text
+  const isText = json !== undefined || typeof options.body === 'string';
+  let encoding = options.headers && !isText ? headers['content-encoding'] : undefined;
   let body = options.body;
   if (path) {
     body = await readFile(path);
@@ -424,11 +492,23 @@ async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSe
     headers['content-type'] = contentType;
   }
   const bytes = typeof body === 'string' ? Buffer.from(body, 'utf-8') : body;
-  if (bytes) {
-    delete headers['content-length'];
+  // the body is sent in one piece
+  delete headers['transfer-encoding'];
+  const isHead = requestMethod.toUpperCase() === 'HEAD';
+  if (isHead || status === 204 || status === 304) {
+    // there is no body, but except for 204 the length may tell how long it would be
+    if (status === 204) {
+      delete headers['content-length'];
+    } else if (bytes && bytes.length > 0) {
+      headers['content-length'] = String(bytes.length);
+    }
+    return { status, headers };
   }
   if (bytes && bytes.length > 0) {
     headers['content-length'] = String(bytes.length);
+  } else if (bytes) {
+    delete headers['content-length'];
+    delete headers['content-encoding'];
   }
   return { status, headers, ...(bytes && { body: bytes }) };
 }
@@ -566,7 +646,14 @@ export class Network {
 
   /** The app is about to be launched, or replaced by another one. */
   async release(): Promise<void> {
-    await this.inTurn(() => this.turnOff());
+    await this.inTurn(() => {
+      for (const request of this.pending) {
+        if (request._session === this.session) {
+          request._cancel();
+        }
+      }
+      return this.turnOff();
+    });
     this.bundleId = null;
   }
 
@@ -754,7 +841,11 @@ export class Network {
     try {
       await this.passToHandlers(route, paused.url);
     } catch (error) {
-      this.report(toError(error), connection);
+      if (error !== undefined && error === route._cancellation) {
+        debug('the app cancelled %s: %s', paused.url, error);
+      } else {
+        this.report(toError(error), connection);
+      }
       await route._abortUnlessAnswered().catch((abortError) => debug('abort after an error failed: %s', abortError));
     }
     this.pending.delete(route);

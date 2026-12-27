@@ -43,7 +43,9 @@ export class APIResponse<T = any> {
       .split(',')
       .map((encoding) => encoding.trim().toLowerCase())
       .filter((encoding) => encoding !== '' && encoding !== 'identity');
-    this.encodings = encodings.every((encoding) => DECOMPRESS.has(encoding)) ? encodings : [];
+    // the headers of an empty body, such as after a HEAD request, describe the body it stands for
+    const canDecompress = response.body.length > 0 && encodings.every((encoding) => DECOMPRESS.has(encoding));
+    this.encodings = canDecompress ? encodings : [];
     if (this.encodings.length > 0) {
       // they describe the compressed body
       delete this.allHeaders['content-encoding'];
@@ -99,10 +101,6 @@ export class APIResponse<T = any> {
 
   private async decompress(): Promise<Buffer> {
     let body = this.response.body;
-    // such as the response to a HEAD request
-    if (body.length === 0) {
-      return body;
-    }
     for (const encoding of [...this.encodings].reverse()) {
       try {
         body = await DECOMPRESS.get(encoding)!(body, { maxOutputLength: MAX_BODY_BYTES });

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { InterceptionUnavailableError, type NetworkBridge, type NetworkSession, type PausedRequest } from './driver.js';
+import { InterceptionUnavailableError, RequestCanceledError, type NetworkBridge, type NetworkSession, type PausedRequest } from './driver.js';
 import type { MobilecliRpcCall, WebViewLogger } from './mobilecli-webview.js';
 
 type Callbacks = Parameters<NetworkBridge['attach']>[1];
@@ -26,6 +26,8 @@ interface MobilecliFetchedEvent {
   headers?: Record<string, string>;
   body?: string | null;
   error?: string;
+  /** With `error`: the app cancelled the request */
+  canceled?: boolean;
 }
 
 type FetchedResponse = Awaited<ReturnType<NetworkSession['fetch']>>;
@@ -119,7 +121,7 @@ function assertFits(action: string, params: Record<string, unknown>, body: Buffe
 
 function fetchClosedError(): Error {
   return new Error(
-    'route.fetch(): network interception was turned off, because the test ended or the app was stopped. ' +
+    'route.fetch(): network interception was turned off, because the test ended. ' +
     'To ignore the requests that are still running, call `await device.unrouteAll({ behavior: \'ignoreErrors\' })` before that.',
   );
 }
@@ -129,7 +131,7 @@ class MobilecliNetworkSession implements NetworkSession {
   private readonly delivered = new Map<string, { waitingSince: number; wasFetched: boolean }>();
   /** By fetchId. A fetch leaves when its event comes, or when no event is expected anymore. */
   private readonly fetches = new Map<string, PendingFetch>();
-  private readonly answers = new Set<Promise<void>>();
+  private readonly answers = new Set<Promise<boolean>>();
   private answersInFlight = 0;
   private readonly waitingAnswers: Array<() => void> = [];
   private abandonAnswers!: (error: Error) => void;
@@ -164,12 +166,13 @@ class MobilecliNetworkSession implements NetworkSession {
     await this.answer('abort', requestId, { ...(errorCode !== undefined && { errorCode }) });
   }
 
-  fetch(requestId: string, overrides: Parameters<NetworkSession['fetch']>[1] = {}): Promise<FetchedResponse> {
+  fetch(requestId: string, overrides: Parameters<NetworkSession['fetch']>[1] = {}, { signal }: { signal?: AbortSignal } = {}): Promise<FetchedResponse> {
     const fetchId = randomUUID();
     const fetched = new Promise<FetchedResponse>((resolve, reject) => {
       // before the call, because the event can be here before the reply
       this.fetches.set(fetchId, { requestId, resolve, reject });
-      this.sendFetch(requestId, fetchId, overrides).catch((error) => {
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      this.sendFetch(requestId, fetchId, overrides, signal).catch((error) => {
         this.fetches.delete(fetchId);
         reject(toError(error));
       });
@@ -306,7 +309,8 @@ class MobilecliNetworkSession implements NetworkSession {
     const fetch = this.fetches.get(event.fetchId);
     this.fetches.delete(event.fetchId);
     if (event.error !== undefined) {
-      fetch?.reject(new Error(`route.fetch(): ${event.error}`));
+      const message = `route.fetch(): ${event.error}`;
+      fetch?.reject(event.canceled ? new RequestCanceledError(message) : new Error(message));
       return;
     }
     fetch?.resolve({
@@ -318,7 +322,12 @@ class MobilecliNetworkSession implements NetworkSession {
     });
   }
 
-  private async sendFetch(requestId: string, fetchId: string, overrides: NonNullable<Parameters<NetworkSession['fetch']>[1]>): Promise<void> {
+  private async sendFetch(
+    requestId: string,
+    fetchId: string,
+    overrides: NonNullable<Parameters<NetworkSession['fetch']>[1]>,
+    signal: AbortSignal | undefined,
+  ): Promise<void> {
     const { body, ...rest } = overrides;
     const params = { requestId, fetchId, ...rest, ...(body && { body: body.toString('base64') }) };
     assertFits('fetch', params, body);
@@ -326,7 +335,13 @@ class MobilecliNetworkSession implements NetworkSession {
       throw this.lossError ?? fetchClosedError();
     }
     try {
-      await this.send('fetch', requestId, { sessionId: this.sessionId, ...params }, () => this.fetches.has(fetchId));
+      signal?.throwIfAborted();
+      const isNeeded = (): boolean => this.fetches.has(fetchId) && !signal?.aborted;
+      const isAccepted = await this.send('fetch', requestId, { sessionId: this.sessionId, ...params }, isNeeded);
+      if (!isAccepted) {
+        // no event will come
+        this.fetches.delete(fetchId);
+      }
     } catch (cause) {
       const error = toError(cause);
       if (isMethodNotFound(error)) {
@@ -357,15 +372,15 @@ class MobilecliNetworkSession implements NetworkSession {
     }
   }
 
-  /** Repeats the call until there is a reply, or `isNeeded` returns false. */
-  private async send(action: string, requestId: string, params: Record<string, unknown>, isNeeded = (): boolean => true): Promise<void> {
+  /** Repeats the call until there is a reply, or `isNeeded` returns false. Returns whether mobilecli accepted it. */
+  private async send(action: string, requestId: string, params: Record<string, unknown>, isNeeded = (): boolean => true): Promise<boolean> {
     await this.acquireSlot();
     try {
       const firstTry = Date.now();
       while (!this.ended && isNeeded()) {
         try {
           await this.call(`device.network.${action}`, params, CALL_TIMEOUT_MS);
-          return;
+          return true;
         } catch (cause) {
           const error = toError(cause);
           if (isSessionOver(error)) {
@@ -377,15 +392,12 @@ class MobilecliNetworkSession implements NetworkSession {
             const fetchId = params['fetchId'] as string | undefined;
             if (!this.isFetching(requestId, fetchId)) {
               this.assertNotLate(action, requestId);
-            } else if (fetchId) {
-              // it may only mean that the other fetch is still running
-              throw error;
             }
             // the app cancelled the request
             if (fetchId) {
-              throw new Error('route.fetch(): the app cancelled the request');
+              throw new RequestCanceledError('route.fetch(): the app cancelled the request');
             }
-            return;
+            return false;
           }
           if (!isWorthRetrying(error) || Date.now() - firstTry > MOBILECLI_PATIENCE_MS) {
             throw error;
@@ -398,6 +410,7 @@ class MobilecliNetworkSession implements NetworkSession {
       if (this.lossError) {
         throw this.lossError;
       }
+      return false;
     } finally {
       this.releaseSlot();
     }

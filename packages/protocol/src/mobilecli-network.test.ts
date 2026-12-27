@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { InterceptionUnavailableError, type NetworkSession, type PausedRequest } from './driver.js';
+import { InterceptionUnavailableError, RequestCanceledError, type NetworkSession, type PausedRequest } from './driver.js';
 import { mobilecliNetworkBridge } from './mobilecli-network.js';
 import type { MobilecliRpcCall } from './mobilecli-webview.js';
 
@@ -22,9 +22,9 @@ function fetchedEvent(call: RecordedCall, extra: Record<string, unknown> = {}) {
   return { type: 'fetched', requestId, fetchId, url: 'https://example.com/final', status: 200, statusText: 'OK', headers: {}, body: '', ...extra };
 }
 
-function failedFetchEvent(call: RecordedCall, error: string) {
+function failedFetchEvent(call: RecordedCall, error: string, extra: { canceled?: boolean } = {}) {
   const { requestId, fetchId } = call.params as { requestId: string; fetchId: string };
-  return { type: 'fetched', requestId, fetchId, error };
+  return { type: 'fetched', requestId, fetchId, error, ...extra };
 }
 
 type FakeEvent = ReturnType<typeof pausedEvent> | ReturnType<typeof fetchedEvent> | ReturnType<typeof failedFetchEvent>;
@@ -531,12 +531,84 @@ test.describe('fetch()', () => {
     }
   });
 
-  test('of a request the app cancelled says so', async () => {
+  test('of a request the app cancelled rejects with a RequestCanceledError', async () => {
     const mobilecli = new FakeMobilecli();
-    mobilecli.failures[FETCH] = [rpcError('request is not paused: r1')];
     const { session } = await attach(mobilecli);
+    mobilecli.failures[FETCH] = [rpcError('request is not paused: r1')];
+    const refused = await session.fetch('r1').catch((error: Error) => error);
+    mobilecli.onFetch = (call) => mobilecli.send(failedFetchEvent(call, 'the app cancelled it', { canceled: true }));
+    const canceled = await session.fetch('r2').catch((error: Error) => error);
+    mobilecli.onFetch = (call) => mobilecli.send(failedFetchEvent(call, 'connection refused'));
+    const failed = await session.fetch('r3').catch((error: Error) => error);
 
-    await expect(session.fetch('r1')).rejects.toThrow('route.fetch(): the app cancelled the request');
+    expect(refused).toBeInstanceOf(RequestCanceledError);
+    expect(canceled).toBeInstanceOf(RequestCanceledError);
+    expect((canceled as Error).message).toBe('route.fetch(): the app cancelled it');
+    expect(failed).not.toBeInstanceOf(RequestCanceledError);
+    await session.close();
+  });
+
+  test('that comes after mobilecli gave up on the request is late, not cancelled', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session, requests } = await attach(mobilecli);
+    mobilecli.pause(pausedEvent('r1'));
+    await expect.poll(() => requests.length).toBe(1);
+    skip(61_000);
+    mobilecli.failures[FETCH] = [rpcError('request is not paused: r1')];
+
+    const error = await session.fetch('r1').catch((reason: Error) => reason);
+
+    expect((error as Error).message).toContain('route.fetch() came 61 s after the request');
+    expect(error).not.toBeInstanceOf(RequestCanceledError);
+    await session.close();
+  });
+
+  test('that is aborted while it waits for a slot is never sent', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session } = await attach(mobilecli);
+    const controller = new AbortController();
+    const answers = ['r1', 'r2'].map((id) => session.fulfill(id, { status: 200 }));
+    const fetched = session.fetch('r3', { method: 'POST' }, { signal: controller.signal });
+    controller.abort(new Error('gave up'));
+
+    await expect(fetched).rejects.toThrow('gave up');
+    await expect(session.fetch('r3', {}, { signal: controller.signal })).rejects.toThrow('gave up');
+    await Promise.all(answers);
+    await session.fulfill('r3', { status: 200 });
+
+    expect(mobilecli.callsOf(FETCH)).toEqual([]);
+    await session.close();
+  });
+
+  test('that is aborted is not repeated, and does not count as running', async () => {
+    const mobilecli = new FakeMobilecli();
+    mobilecli.failures[FETCH] = ['lose the call'];
+    const { session } = await attach(mobilecli);
+    const controller = new AbortController();
+    const fetched = session.fetch('r1', {}, { signal: controller.signal });
+    await expect.poll(() => mobilecli.callsOf(FETCH).length, { intervals: [1] }).toBe(1);
+    controller.abort(new Error('gave up'));
+
+    await expect(fetched).rejects.toThrow('gave up');
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(mobilecli.callsOf(FETCH)).toHaveLength(1);
+    mobilecli.failures[FETCH] = [rpcError('invalid url')];
+    await expect(session.fetch('r1')).rejects.toThrow(/^invalid url$/);
+    await session.close();
+  });
+
+  test('that is aborted once mobilecli accepted it still runs there', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session } = await attach(mobilecli);
+    const controller = new AbortController();
+    const fetched = session.fetch('r1', {}, { signal: controller.signal });
+    await expect.poll(() => mobilecli.callsOf(FETCH).length).toBe(1);
+    controller.abort(new Error('gave up'));
+    await expect(fetched).rejects.toThrow('gave up');
+
+    mobilecli.failures[FETCH] = [rpcError('a fetch is already running for request: r1')];
+    await expect(session.fetch('r1')).rejects.toThrow('another fetch of this request has not ended yet');
+    await session.fulfill('r1', { status: 200 });
     await session.close();
   });
 
@@ -546,10 +618,9 @@ test.describe('fetch()', () => {
     const first = session.fetch('r1');
     await expect.poll(() => mobilecli.callsOf(FETCH).length).toBe(1);
 
-    for (const reply of ['request is busy: r1', 'request is not paused: r1']) {
-      mobilecli.failures[FETCH] = [rpcError(reply)];
-      await expect(session.fetch('r1')).rejects.toThrow(`another fetch of this request has not ended yet, also when it timed out here. Wait for it, or answer the request: ${reply}`);
-    }
+    const reply = 'a fetch is already running for request: r1';
+    mobilecli.failures[FETCH] = [rpcError(reply)];
+    await expect(session.fetch('r1')).rejects.toThrow(`another fetch of this request has not ended yet, also when it timed out here. Wait for it, or answer the request: ${reply}`);
     mobilecli.send(fetchedEvent(mobilecli.callsOf(FETCH)[0]));
     await first;
     mobilecli.failures[FETCH] = [rpcError('invalid url')];

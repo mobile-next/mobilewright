@@ -20,7 +20,6 @@ import type { LocatorOptions, StepFn } from './locator.js';
 import { Network, type RouteHandler, type RouteUrl } from './network.js';
 import { runStep } from './stackTrace.js';
 import { retryUntil } from './poll.js';
-import { raceWithTimeout } from './timeout.js';
 
 // Drivers written before fill() was added, such as BrowserStack's, clear and type instead.
 type DriverMaybeWithoutFill = Omit<MobilewrightDriver, 'fill'> & {
@@ -40,6 +39,16 @@ export interface DeviceOptions {
   installTimeout?: number;
   /** Default `args` and `env` of every launchApp(). A call's own keys are merged over them. */
   appLaunchOptions?: AppLaunchOptions;
+}
+
+function raceWithTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(
+      (value) => { clearTimeout(timer); resolve(value); },
+      (err) => { clearTimeout(timer); reject(err); },
+    );
+  });
 }
 
 export class Device {

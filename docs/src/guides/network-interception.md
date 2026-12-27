@@ -72,11 +72,13 @@ await device.route('**/coupons/MARVIN.json', async (route) => {
 });
 ```
 
-With `response`, the app gets the status, headers and body of the real response. `status`, `body`, `json`, `path` and `contentType` each replace one thing. `headers` replaces all headers, so start from the real ones: `{ ...response.headers(), 'x-feature': 'on' }`. The `content-length` is always calculated for you.
+With `response`, the app gets the status, headers and body of the real response. `status`, `body`, `json`, `path` and `contentType` each replace one thing. `headers` replaces all headers, so start from the real ones: `{ ...response.headers(), 'x-feature': 'on' }`. The `content-length` is always calculated for you, and responses to `HEAD` requests and with status 204 or 304 are sent without a body.
 
 The response has `url()`, `status()`, `statusText()`, `ok()`, `headers()`, `body()`, `text()` and `json()`. A body that arrives compressed with gzip, deflate or br is decompressed.
 
-`fetch()` takes the same changes to the request as [`continue()`](#change-a-request), and a `timeout`. The default is 30 seconds, and `0` waits without a limit. After an error or a timeout the handler can still answer:
+`fetch()` takes the same changes to the request as [`continue()`](#change-a-request), and a `timeout`. The default is 30 seconds, and `0` waits without a limit. Its `postData` differs from `continue()` as in Playwright: `false`, `0` and `null` are sent as JSON too, and a missing `content-type` is set.
+
+After an error or a timeout the handler can still answer:
 
 ```typescript
 await device.route('**/menu.json', async (route) => {
@@ -89,13 +91,14 @@ await device.route('**/menu.json', async (route) => {
 });
 ```
 
-An error that the handler does not catch fails the test, and the app gets a network error.
+An error that the handler does not catch fails the test, and the app gets a network error. There is one exception: when the app cancels the request, for example because the user typed another letter into a search field, `fetch()` throws, but that error alone does not fail the test. The same goes for a request that ends because the test launches or stops the app, such as with `device.terminateApp()`.
 
 Some things to know:
 
 - The app itself sends the request, not the computer that runs the test as in Playwright. So it works for servers that only the device can reach.
-- The app's own timeout goes on while a handler works. If the app gives up first, `fetch()` throws, and an answer after a slow `fetch()` does nothing.
+- The app's own timeout goes on while a handler works. If the app gives up first, that counts as cancelling the request, and an answer after a slow `fetch()` does nothing.
 - One request can be fetched several times, one after the other. Fetch it before you answer it: after that `fetch()` throws.
+- A `fetch()` that timed out is not sent anymore if the app has not started it yet. Otherwise it goes on in the app, and `fetch()` throws until it has ended.
 - `continue()` after `fetch()` sends the request to the server again.
 - Several response headers with the same name become one value. `set-cookie` values are separated by line breaks, except on iOS, which joins them with commas.
 - `ETag` and similar headers stay as they are when you change the body.

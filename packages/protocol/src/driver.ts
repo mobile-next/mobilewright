@@ -72,6 +72,14 @@ export class InterceptionUnavailableError extends Error {
   }
 }
 
+/** Thrown by `NetworkSession.fetch` when the app cancelled the request. A route handler that throws it does not fail the test. */
+export class RequestCanceledError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RequestCanceledError';
+  }
+}
+
 export interface WebViewSession {
   /** Evaluate a JavaScript expression in the webview and return its result. */
   evaluate<T = unknown>(expr: string): Promise<T>;
@@ -125,10 +133,16 @@ export interface NetworkSession {
   /**
    * Let the app send the request, with the given parts replaced as in continue(), and return the
    * response without giving it to the app. The request stays paused. Never adds a time limit.
-   * Rejects when the request fails, the app cancels it, it is answered in the meantime, close() is
-   * called, or interception is lost, then with the error onSessionLost() gets.
+   * Rejects when the request fails, it is answered in the meantime, close() is called, the app
+   * cancels it, with a `RequestCanceledError`, or interception is lost, with the error
+   * onSessionLost() gets. Aborting `signal` rejects with its reason, and a request that the app was
+   * not told to send yet is not sent anymore. One that is on its way goes on, without a result.
    */
-  fetch(requestId: string, overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer }): Promise<{
+  fetch(
+    requestId: string,
+    overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer },
+    options?: { signal?: AbortSignal },
+  ): Promise<{
     /** Where the response came from, after redirects. */
     url: string;
     status: number;
