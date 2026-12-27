@@ -131,6 +131,8 @@ Mobilewright attaches after the app has come to the foreground, so requests that
 
 If the test has not launched an app, `device.route()` tries the app in front. When that app can't be intercepted, for example because it is the home screen or a release build, `route()` still returns and waits for `device.launchApp()`. Until then no request is intercepted. If the test ends without a launch, it fails and tells you why the app in front could not be intercepted.
 
+`device.installApp()` leaves interception on. If it replaces the app that is being intercepted, launch the app again: the routes apply to the new one. A test that ends without that launch fails.
+
 An app that is started by `device.openUrl()` is not intercepted. `openUrl()` throws when there are routes and no launched app. Launch the app first, then open the URL.
 
 ## Remove routes

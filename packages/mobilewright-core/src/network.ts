@@ -10,6 +10,8 @@ const debug = createDebug('mw:network');
 
 // How long a test that is over waits for its route handlers, so that one that is about to throw still fails it
 const HANDLER_GRACE_MS = 1_000;
+// How long after device.installApp() a replaced app may take to be noticed as lost
+const INSTALL_EFFECT_MS = 5_000;
 
 // Playwright's error codes for route.abort()
 const ERROR_CODES = new Set([
@@ -186,13 +188,10 @@ export class Route {
   private lastAnswer: Promise<void> | undefined;
   /** The route whose handler has the request, or had it last. @internal */
   _registered: RegisteredRoute | undefined;
-  /**
-   * Resolves when no handler is working on the request any more: it is answered, or its
-   * handler returned without an answer and may still give one later. @internal
-   */
-  readonly _idle: Promise<void>;
-  /** @internal */
-  _isIdle = false;
+  /** False while a handler, or an answer it left for later, is working on the request. @internal */
+  _isIdle = true;
+  /** Resolves the next time the route is idle. @internal */
+  _idle!: Promise<void>;
   /** @internal */
   _setIdle!: () => void;
 
@@ -203,6 +202,14 @@ export class Route {
     private readonly id: string,
     private readonly _request: Request,
   ) {
+    this.setBusy();
+  }
+
+  private setBusy(): void {
+    if (!this._isIdle) {
+      return;
+    }
+    this._isIdle = false;
     this._idle = new Promise((resolve) => {
       this._setIdle = () => {
         this._isIdle = true;
@@ -233,11 +240,12 @@ export class Route {
 
   /** Pass the request, optionally with changes, to the next matching handler, or to the server if there is none. */
   async fallback(options: RequestOverrides = {}): Promise<void> {
+    const wasIdle = this._isIdle;
     const finish = this.takeFinish();
     try {
       this._request._override(options);
     } catch (error) {
-      this.finish = finish;
+      this.giveBack(finish, wasIdle);
       throw error;
     }
     finish(false);
@@ -298,10 +306,20 @@ export class Route {
       throw new Error('Route is already handled!');
     }
     this.finish = undefined;
+    this.setBusy();
     return finish;
   }
 
+  /** Not answered after all, so the test can still do something else. */
+  private giveBack(finish: (handled: boolean) => void, wasIdle: boolean): void {
+    this.finish = finish;
+    if (wasIdle) {
+      this._setIdle();
+    }
+  }
+
   private answer(send: () => Promise<void>): Promise<void> {
+    const wasIdle = this._isIdle;
     let finish: (handled: boolean) => void;
     try {
       finish = this.takeFinish();
@@ -314,8 +332,7 @@ export class Route {
         finish(true);
       },
       (error) => {
-        // not answered, so the handler can still do something else
-        this.finish = finish;
+        this.giveBack(finish, wasIdle);
         throw error;
       },
     );
@@ -426,14 +443,14 @@ export class Network {
   private readonly pending = new Set<Route>();
   /** Turning interception on and off happens in turns. */
   private queue: Promise<unknown> = Promise.resolve();
-  /** Why the app in front could not be intercepted, while routes wait for a launch. */
-  private attachError: Error | undefined;
+  /** Why routes have no app to apply to and wait for a launch. Fails the test if there is none. */
+  private waitReason: string | undefined;
   /** An error no test runner took, for the next call that can throw it. */
   private unreportedError: Error | undefined;
   /** Errors of sessions that were lost, which their unanswered requests fail with too. */
   private readonly losses = new WeakSet<Error>();
-  private isInstalling = false;
-  private lossDuringInstall: Error | undefined;
+  /** Until when a loss of interception is taken for the result of device.installApp(). */
+  private installEffectUntil = 0;
   /** Counts connections, because a handler may outlive the test it belongs to. */
   private connection = 0;
 
@@ -489,7 +506,8 @@ export class Network {
   async appLaunched(bundleId: string): Promise<void> {
     this.bundleId = bundleId;
     // this is the launch the routes were waiting for
-    this.attachError = undefined;
+    this.waitReason = undefined;
+    this.installEffectUntil = 0;
     await this.inTurn(() => this.turnOn());
   }
 
@@ -512,25 +530,15 @@ export class Network {
   }
 
   /**
-   * Installing over the running app stops it, and the path does not tell which app it is. Interception
-   * stays on meanwhile, because turning it off sends the paused requests to the real server.
+   * Installing over the running app stops it, and the path does not tell which app it is. So interception
+   * stays on, and when it is lost, the routes wait for the next launch.
    */
   async whileInstalling(action: () => Promise<void>): Promise<void> {
-    if (!this.session) {
-      return action();
-    }
-    this.isInstalling = true;
+    this.installEffectUntil = Infinity;
     try {
       await action();
     } finally {
-      const front = await this.driver.getForegroundApp().catch(() => undefined);
-      if (front && front.bundleId !== this.bundleId) {
-        await this.release();
-      } else if (this.lossDuringInstall) {
-        this.report(this.lossDuringInstall, this.connection);
-      }
-      this.isInstalling = false;
-      this.lossDuringInstall = undefined;
+      this.installEffectUntil = Date.now() + INSTALL_EFFECT_MS;
     }
   }
 
@@ -549,13 +557,13 @@ export class Network {
     if (this.runningRequests().length > 0) {
       await Promise.race([this.waitForHandlers(), sleep(HANDLER_GRACE_MS)]);
     }
-    if (this.attachError) {
-      this.report(new Error(`device.route(): ${this.notInterceptedMessage()}`), this.connection);
-    }
     this.routes = [];
     await this.inTurn(() => this.turnOff());
+    if (this.waitReason) {
+      this.report(new Error(`device.route(): ${this.notInterceptedMessage()}`), this.connection);
+    }
     this.bundleId = undefined;
-    this.attachError = undefined;
+    this.waitReason = undefined;
     this.pending.clear();
     this.connection++;
   }
@@ -569,7 +577,7 @@ export class Network {
   }
 
   private notInterceptedMessage(): string {
-    const reason = this.attachError ? ` The app in front could not be intercepted: ${this.attachError.message}` : '';
+    const reason = this.waitReason ? ` ${this.waitReason}` : '';
     return `routes need a running app to apply to. Launch it with device.launchApp().${reason}`;
   }
 
@@ -597,7 +605,7 @@ export class Network {
       }
       // often the home screen, before the test launches its app
       debug('the app in front cannot be intercepted, waiting for a launch: %s', error);
-      this.attachError = toError(error);
+      this.waitReason = `The app in front could not be intercepted: ${toError(error).message}`;
       this.bundleId = null;
     }
   }
@@ -620,19 +628,20 @@ export class Network {
         if (session && this.session === session) {
           this.session = undefined;
         }
-        const error = new Error(`Network interception of ${bundleId} was lost, so its requests reach the real server: ${cause.message}`, { cause });
-        if (this.isInstalling) {
-          this.lossDuringInstall = error;
-        } else {
-          this.report(error, this.connection);
+        if (Date.now() < this.installEffectUntil) {
+          this.bundleId = null;
+          this.waitReason = `device.installApp() ended the interception of ${bundleId}, probably because it replaced the app: ${cause.message}`;
+          return;
         }
+        const error = new Error(`Network interception of ${bundleId} was lost, so its requests reach the real server: ${cause.message}`, { cause });
+        this.report(error, this.connection);
       },
     });
     session = await attached;
     if (!isLost) {
       this.session = session;
     }
-    this.attachError = undefined;
+    this.waitReason = undefined;
   }
 
   private async turnOff(): Promise<void> {

@@ -362,6 +362,30 @@ test.describe('close()', () => {
     expect(lost).toEqual([]);
   });
 
+  test('rejects the answers it gives up on, and not a later one', async () => {
+    const mobilecli = new FakeMobilecli();
+    const hanging: Array<() => void> = [];
+    const call: MobilecliRpcCall = async <T>(method: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<T> => {
+      if (method === 'device.network.fulfill') {
+        await new Promise<void>((resolve) => hanging.push(resolve));
+      }
+      return mobilecli.call<T>(method, params, timeoutMs);
+    };
+    const session = await mobilecliNetworkBridge(call).attach('com.example.app', { onRequestPaused: () => {}, onSessionLost: () => {} });
+    const outcomes: string[] = [];
+    // the third one waits for the first two
+    for (const id of ['r1', 'r2', 'r3']) {
+      session.fulfill(id, { status: 200 }).catch((error: Error) => { outcomes.push(error.message); });
+    }
+
+    await session.close();
+
+    expect(outcomes).toHaveLength(3);
+    expect(outcomes[2]).toContain('was not delivered before network interception was turned off');
+    await session.fulfill('r4', { status: 200 });
+    hanging.forEach((resolve) => resolve());
+  });
+
   test('rejects when interception may still be on', async () => {
     const mobilecli = new FakeMobilecli();
     mobilecli.failures['device.network.disable'] = [rpcError('panic: oops')];

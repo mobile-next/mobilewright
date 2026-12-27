@@ -99,6 +99,9 @@ class MobilecliNetworkSession implements NetworkSession {
   private readonly answers = new Set<Promise<void>>();
   private answersInFlight = 0;
   private readonly waitingAnswers: Array<() => void> = [];
+  private abandonAnswers!: (error: Error) => void;
+  /** Rejects when close() gives up on the answers that are still being sent. */
+  private readonly abandoned = new Promise<never>((_, reject) => { this.abandonAnswers = reject; });
   private closing: Promise<void> | undefined;
   private ended = false;
   private lossError: Error | undefined;
@@ -110,6 +113,7 @@ class MobilecliNetworkSession implements NetworkSession {
     private readonly callbacks: Callbacks,
     private readonly log: WebViewLogger,
   ) {
+    this.abandoned.catch(() => {});
     this.polling = this.poll();
   }
 
@@ -135,10 +139,16 @@ class MobilecliNetworkSession implements NetworkSession {
   private async disable(): Promise<void> {
     // an answer that has not arrived when interception goes off is replaced by the real response
     await waitAtMost(Promise.allSettled(this.answers), CLOSE_GRACE_MS);
-    if (this.ended) {
+    const isLost = this.ended;
+    this.ended = true;
+    if (this.answers.size > 0) {
+      this.abandonAnswers(this.lossError ?? new Error('An answer was not delivered before network interception was turned off, so the app may have got the real response'));
+      // the handlers that gave the answers have to fail before close() is done, while their test is still running
+      await sleep(0);
+    }
+    if (isLost) {
       return;
     }
-    this.ended = true;
     const firstTry = Date.now();
     while (true) {
       try {
@@ -220,10 +230,14 @@ class MobilecliNetworkSession implements NetworkSession {
   private async answer(action: string, requestId: string, fields: Record<string, unknown>, body?: Buffer): Promise<void> {
     const params = { requestId, ...fields, ...(body && { body: body.toString('base64') }) };
     assertFits(action, params, body);
+    if (this.ended && !this.lossError) {
+      // close() let the request continue before there was an answer
+      return;
+    }
     const sent = this.send(action, requestId, { sessionId: this.sessionId, ...params });
     this.answers.add(sent);
     try {
-      await sent;
+      await Promise.race([sent, this.abandoned]);
     } finally {
       this.answers.delete(sent);
     }
