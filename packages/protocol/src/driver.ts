@@ -61,6 +61,17 @@ export interface AllocatedDevice {
   installedApps?: string[];
 }
 
+/**
+ * Thrown by `NetworkBridge.attach` when no app on the device can be intercepted right now,
+ * such as when the driver's backend does not support it. Launching another app does not help.
+ */
+export class InterceptionUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'InterceptionUnavailableError';
+  }
+}
+
 export interface WebViewSession {
   /** Evaluate a JavaScript expression in the webview and return its result. */
   evaluate<T = unknown>(expr: string): Promise<T>;
@@ -113,19 +124,23 @@ export interface NetworkSession {
   continue(requestId: string, overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer }): Promise<void>;
   /** Fail the request with a network error. */
   abort(requestId: string, errorCode?: string): Promise<void>;
-  /** Turn interception off and let the paused requests continue. Never rejects. */
+  /** Turn interception off and let the paused requests continue. Rejects when it may still be on. */
   close(): Promise<void>;
 }
 
 export interface NetworkBridge {
   /**
    * Intercept the network requests of the app with this bundle id, which must be in the
-   * foreground. Resolves once its requests are being paused.
+   * foreground. Resolves once its requests are being paused. Throws `InterceptionUnavailableError`
+   * when it would fail for any app.
    */
   attach(bundleId: string, callbacks: {
     onRequestPaused: (request: PausedRequest) => void;
-    /** Interception was lost. Not called after close(). */
-    onClose: (error: Error) => void;
+    /**
+     * Interception stopped without close() turning it off. An answer that was not delivered
+     * because of it rejects with the same error.
+     */
+    onSessionLost: (error: Error) => void;
   }): Promise<NetworkSession>;
 }
 

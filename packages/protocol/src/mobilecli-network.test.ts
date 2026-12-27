@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import type { NetworkSession, PausedRequest } from './driver.js';
+import { InterceptionUnavailableError, type NetworkSession, type PausedRequest } from './driver.js';
 import { mobilecliNetworkBridge } from './mobilecli-network.js';
 import type { MobilecliRpcCall } from './mobilecli-webview.js';
 
@@ -78,7 +78,7 @@ class FakeMobilecli {
       case 'device.network.poll':
         return this.poll(params['cursor'] as number | undefined);
       case 'device.network.disable':
-        this.endSession(rpcError('network session closed'));
+        this.endSession(rpcError('network session lost'));
         return { status: 'ok' };
       default:
         return this.answer(method, params);
@@ -119,15 +119,15 @@ class FakeMobilecli {
 
 async function attach(mobilecli: FakeMobilecli, onRequestPaused: (request: PausedRequest, session: NetworkSession) => void = () => {}) {
   const requests: PausedRequest[] = [];
-  const closed: Error[] = [];
+  const lost: Error[] = [];
   const session = await mobilecliNetworkBridge(mobilecli.call).attach('com.example.app', {
     onRequestPaused: (request) => {
       requests.push(request);
       onRequestPaused(request, session);
     },
-    onClose: (error) => { closed.push(error); },
+    onSessionLost: (error) => { lost.push(error); },
   });
-  return { session, requests, closed };
+  return { session, requests, lost };
 }
 
 test.describe('mobilecliNetworkBridge.attach()', () => {
@@ -147,9 +147,20 @@ test.describe('mobilecliNetworkBridge.attach()', () => {
       const mobilecli = new FakeMobilecli();
       mobilecli.failures['device.network.enable'] = [error];
 
-      await expect(attach(mobilecli)).rejects.toThrow(/needs a newer mobilecli, and is not supported yet on Mobile Next cloud/);
+      const attached = attach(mobilecli);
+      await expect(attached).rejects.toThrow(/needs a newer mobilecli, and is not supported yet on Mobile Next cloud/);
+      await expect(attached).rejects.toBeInstanceOf(InterceptionUnavailableError);
     });
   }
+
+  test('says so when another session has the device', async () => {
+    const mobilecli = new FakeMobilecli();
+    mobilecli.failures['device.network.enable'] = [rpcError('a network listener is already running on device d1')];
+
+    const attached = attach(mobilecli);
+    await expect(attached).rejects.toThrow('a network listener is already running on device d1');
+    await expect(attached).rejects.toBeInstanceOf(InterceptionUnavailableError);
+  });
 
   for (const reason of ['app a is not in the foreground, b is', 'reset network interception: agent error -32601: method not found: network.disable']) {
     test(`passes on why the app cannot be intercepted: ${reason}`, async () => {
@@ -184,13 +195,25 @@ test.describe('polling', () => {
   test('repeats a poll whose reply was lost, with the same cursor', async () => {
     const mobilecli = new FakeMobilecli();
     mobilecli.failures['device.network.poll'] = ['lose the reply', rpcError('too many concurrent requests')];
-    const { session, requests, closed } = await attach(mobilecli);
+    const { session, requests, lost } = await attach(mobilecli);
 
     mobilecli.pause(pausedEvent('r1'));
 
     await expect.poll(() => requests.length).toBe(1);
     expect(mobilecli.callsOf('device.network.poll').slice(0, 3).map((call) => call.params['cursor'])).toEqual([undefined, undefined, undefined]);
-    expect(closed).toEqual([]);
+    expect(lost).toEqual([]);
+    await session.close();
+  });
+
+  test('forgets the oldest of 10,000 requests, and still skips the recent ones', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session, requests } = await attach(mobilecli);
+
+    mobilecli.pause(...Array.from({ length: 10_001 }, (_, i) => pausedEvent(`r${i}`)));
+    await expect.poll(() => requests.length).toBe(10_001);
+    mobilecli.pause(pausedEvent('r10000'), pausedEvent('r1'), pausedEvent('r0'));
+
+    await expect.poll(() => requests.slice(10_001).map((request) => request.id)).toEqual(['r0']);
     await session.close();
   });
 
@@ -208,14 +231,14 @@ test.describe('polling', () => {
 
   test('reports a session that ended once, and stops', async () => {
     const mobilecli = new FakeMobilecli();
-    const { session, closed } = await attach(mobilecli);
+    const { session, lost } = await attach(mobilecli);
 
     mobilecli.endSession(rpcError('network session failed: lost contact with the app'));
 
-    await expect.poll(() => closed.map((error) => error.message)).toEqual(['network session failed: lost contact with the app']);
-    await session.fulfill('r1', { status: 200 });
+    await expect.poll(() => lost.map((error) => error.message)).toEqual(['network session failed: lost contact with the app']);
+    await expect(session.fulfill('r1', { status: 200 })).rejects.toBe(lost[0]);
     await session.close();
-    expect(closed).toHaveLength(1);
+    expect(lost).toHaveLength(1);
     expect(mobilecli.callsOf('device.network.poll')).toHaveLength(1);
     expect(mobilecli.callsOf('device.network.disable')).toHaveLength(0);
   });
@@ -261,15 +284,32 @@ test.describe('answers', () => {
     await session.close();
   });
 
-  test('to a request the app cancelled do nothing', async () => {
+  for (const reply of ['request is not paused: r1', 'agent error -32602: request is not paused: r1']) {
+    test(`to a request the app cancelled do nothing: ${reply}`, async () => {
+      const mobilecli = new FakeMobilecli();
+      mobilecli.failures['device.network.fulfill'] = [rpcError(reply)];
+      const { session, lost } = await attach(mobilecli);
+
+      await session.fulfill('r1', { status: 200 });
+
+      expect(lost).toEqual([]);
+      await session.close();
+    });
+  }
+
+  test('that find the session over report the loss at once, and reject', async () => {
     const mobilecli = new FakeMobilecli();
-    mobilecli.failures['device.network.fulfill'] = [rpcError('request is not paused: r1')];
-    const { session, closed } = await attach(mobilecli);
+    const reply = rpcError('network session failed: lost contact with the app');
+    mobilecli.failures['device.network.fulfill'] = [reply];
+    const { session, lost } = await attach(mobilecli);
 
-    await session.fulfill('r1', { status: 200 });
+    await expect(session.fulfill('r1', { status: 200 })).rejects.toBe(reply);
 
-    expect(closed).toEqual([]);
+    expect(lost).toEqual([reply]);
+    // the poll that is still waiting does not report it again
+    mobilecli.endSession(reply);
     await session.close();
+    expect(lost).toHaveLength(1);
   });
 
   test('that mobilecli refuses are rejected', async () => {
@@ -296,9 +336,9 @@ test.describe('answers', () => {
 });
 
 test.describe('close()', () => {
-  test('sends the answers that are waiting, ends the poll, and does not call onClose', async () => {
+  test('sends the answers that are waiting, ends the poll, and does not count as a loss', async () => {
     const mobilecli = new FakeMobilecli();
-    const { session, closed } = await attach(mobilecli);
+    const { session, lost } = await attach(mobilecli);
     const answers = ['r1', 'r2', 'r3', 'r4', 'r5'].map((id) => session.fulfill(id, { status: 200 }));
 
     await session.close();
@@ -307,17 +347,29 @@ test.describe('close()', () => {
     expect(mobilecli.answers.size).toBe(5);
     expect(mobilecli.polls).toBe(0);
     expect(mobilecli.calls.at(-1)?.method).toBe('device.network.disable');
-    expect(closed).toEqual([]);
+    expect(lost).toEqual([]);
   });
 
-  test('does not reject when mobilecli cannot be reached', async () => {
+  test('tries again when the call or its reply is lost, or mobilecli is busy', async () => {
     const mobilecli = new FakeMobilecli();
-    mobilecli.failures['device.network.disable'] = ['lose the call'];
-    const { session, closed } = await attach(mobilecli);
+    mobilecli.failures['device.network.disable'] = ['lose the call', rpcError('too many concurrent requests'), 'lose the reply'];
+    const { session, lost } = await attach(mobilecli);
 
     await session.close();
 
-    expect(closed).toEqual([]);
+    expect(mobilecli.callsOf('device.network.disable')).toHaveLength(4);
+    expect(mobilecli.polls).toBe(0);
+    expect(lost).toEqual([]);
+  });
+
+  test('rejects when interception may still be on', async () => {
+    const mobilecli = new FakeMobilecli();
+    mobilecli.failures['device.network.disable'] = [rpcError('panic: oops')];
+    const { session, lost } = await attach(mobilecli);
+
+    await expect(session.close()).rejects.toThrow('panic: oops');
+
+    expect(lost).toEqual([]);
     mobilecli.endSession(rpcError('network session expired'));
   });
 });
@@ -325,7 +377,7 @@ test.describe('close()', () => {
 test('300 requests at once are all answered, leaving room for a tap at any time', async () => {
   const mobilecli = new FakeMobilecli();
   const answered: Promise<void>[] = [];
-  const { session, requests, closed } = await attach(mobilecli, (request, current) => {
+  const { session, requests, lost } = await attach(mobilecli, (request, current) => {
     answered.push(current.continue(request.id));
   });
   // yields once so that `session` is set before the first request
@@ -342,6 +394,6 @@ test('300 requests at once are all answered, leaving room for a tap at any time'
   expect([...mobilecli.answers.values()].filter((answer) => answer.method === 'device.network.continue')).toHaveLength(300);
   // two answers and the tap
   expect(mobilecli.mostAnswers).toBe(3);
-  expect(closed).toEqual([]);
+  expect(lost).toEqual([]);
   await session.close();
 });

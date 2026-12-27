@@ -360,7 +360,7 @@ test('MobilecliDriver.networkBridge sends its calls with the device id', async (
   const driver = createDriverWithSession();
   const calls = recordRpc(driver, { 'device.network.enable': { sessionId: 's1' }, 'device.network.poll': { events: [], cursor: 0 } });
 
-  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onClose: () => {} });
+  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onSessionLost: () => {} });
   await session.close();
 
   expect(calls[0]).toEqual({ method: 'device.network.enable', params: { deviceId: SIMULATOR_DEVICE_ID, bundleId: 'com.example.app' } });

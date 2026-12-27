@@ -1,7 +1,7 @@
 import createDebug from 'debug';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import type { MobilewrightDriver, NetworkSession, PausedRequest } from '@mobilewright/protocol';
+import { InterceptionUnavailableError, type MobilewrightDriver, type NetworkSession, type PausedRequest } from '@mobilewright/protocol';
 import { reportSoftFailure } from './expect.js';
 import { sleep } from './sleep.js';
 import { globToRegExp } from './url-match.js';
@@ -184,13 +184,32 @@ export class Route {
   private isAnswered = false;
   private isHandlerRunning = false;
   private lastAnswer: Promise<void> | undefined;
+  /** The route whose handler has the request, or had it last. @internal */
+  _registered: RegisteredRoute | undefined;
+  /**
+   * Resolves when no handler is working on the request any more: it is answered, or its
+   * handler returned without an answer and may still give one later. @internal
+   */
+  readonly _idle: Promise<void>;
+  /** @internal */
+  _isIdle = false;
+  /** @internal */
+  _setIdle!: () => void;
 
   /** @internal */
   constructor(
-    private readonly session: NetworkSession,
+    /** @internal */
+    readonly _session: NetworkSession,
     private readonly id: string,
     private readonly _request: Request,
-  ) {}
+  ) {
+    this._idle = new Promise((resolve) => {
+      this._setIdle = () => {
+        this._isIdle = true;
+        resolve();
+      };
+    });
+  }
 
   request(): Request {
     return this._request;
@@ -200,7 +219,7 @@ export class Route {
   fulfill(options: FulfillOptions = {}): Promise<void> {
     return this.answer(async () => {
       const response = await toResponse(options);
-      await this.session.fulfill(this.id, response);
+      await this._session.fulfill(this.id, response);
     });
   }
 
@@ -208,7 +227,7 @@ export class Route {
   continue(options: RequestOverrides = {}): Promise<void> {
     return this.answer(async () => {
       this._request._override(options);
-      await this.session.continue(this.id, this._request._changes());
+      await this._session.continue(this.id, this._request._changes());
     });
   }
 
@@ -230,7 +249,7 @@ export class Route {
       if (!ERROR_CODES.has(errorCode)) {
         throw new Error(`Unknown error code: ${errorCode}`);
       }
-      await this.session.abort(this.id, errorCode);
+      await this._session.abort(this.id, errorCode);
     });
   }
 
@@ -249,19 +268,22 @@ export class Route {
     }
     // the handler may not have awaited it
     await this.lastAnswer;
+    if (this.finish) {
+      this._setIdle();
+    }
     return handled;
   }
 
   /** @internal */
   async _continueUnhandled(): Promise<void> {
-    await this.session.continue(this.id, this._request._changes());
+    await this._session.continue(this.id, this._request._changes());
     this.isAnswered = true;
   }
 
   /** Let the app go on after an error. @internal */
   async _abortUnlessAnswered(): Promise<void> {
     if (!this.isAnswered) {
-      await this.session.abort(this.id, 'failed');
+      await this._session.abort(this.id, 'failed');
     }
   }
 
@@ -332,7 +354,6 @@ async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSe
 
 /** One call of device.route(). */
 class RegisteredRoute {
-  readonly running = new Set<Promise<unknown>>();
   ignoreErrors = false;
   private readonly pattern: RegExp | undefined;
   private handledCount = 0;
@@ -377,17 +398,14 @@ class RegisteredRoute {
 
   async run(route: Route): Promise<boolean> {
     this.handledCount++;
-    const run = route._run(this.handler);
-    this.running.add(run);
+    route._registered = this;
     try {
-      return await run;
+      return await route._run(this.handler);
     } catch (error) {
       if (this.ignoreErrors) {
         return route._isAnswered;
       }
       throw error;
-    } finally {
-      this.running.delete(run);
     }
   }
 }
@@ -404,14 +422,18 @@ export class Network {
   private session: NetworkSession | undefined;
   /** The app to intercept. null: it is not running. undefined: this device launched none, so nobody knows. */
   private bundleId: string | null | undefined;
-  private readonly requests = new Set<Promise<void>>();
+  /** Requests without an answer yet, also those of an app that was stopped since: their handlers may still run. */
+  private readonly pending = new Set<Route>();
   /** Turning interception on and off happens in turns. */
   private queue: Promise<unknown> = Promise.resolve();
   /** Why the app in front could not be intercepted, while routes wait for a launch. */
   private attachError: Error | undefined;
   /** An error no test runner took, for the next call that can throw it. */
   private unreportedError: Error | undefined;
+  /** Errors of sessions that were lost, which their unanswered requests fail with too. */
+  private readonly losses = new WeakSet<Error>();
   private isInstalling = false;
+  private lossDuringInstall: Error | undefined;
   /** Counts connections, because a handler may outlive the test it belongs to. */
   private connection = 0;
 
@@ -447,11 +469,13 @@ export class Network {
     const removed = this.routes;
     this.routes = [];
     if (behavior === 'ignoreErrors') {
-      for (const route of removed) {
+      // a route that expired, or was removed before, may still have a running handler
+      const running = this.runningRequests().map((request) => request._registered!);
+      for (const route of [...removed, ...running]) {
         route.ignoreErrors = true;
       }
     } else if (behavior === 'wait') {
-      await Promise.allSettled(removed.flatMap((route) => [...route.running]));
+      await this.waitForHandlers();
     }
     await this.turnOffIfUnused();
   }
@@ -464,6 +488,8 @@ export class Network {
 
   async appLaunched(bundleId: string): Promise<void> {
     this.bundleId = bundleId;
+    // this is the launch the routes were waiting for
+    this.attachError = undefined;
     await this.inTurn(() => this.turnOn());
   }
 
@@ -485,7 +511,10 @@ export class Network {
     }
   }
 
-  /** Installing over the running app stops it, and the path does not tell which app it is. */
+  /**
+   * Installing over the running app stops it, and the path does not tell which app it is. Interception
+   * stays on meanwhile, because turning it off sends the paused requests to the real server.
+   */
   async whileInstalling(action: () => Promise<void>): Promise<void> {
     if (!this.session) {
       return action();
@@ -495,10 +524,13 @@ export class Network {
       await action();
     } finally {
       const front = await this.driver.getForegroundApp().catch(() => undefined);
-      if (!this.session || front?.bundleId !== this.bundleId) {
+      if (front && front.bundleId !== this.bundleId) {
         await this.release();
+      } else if (this.lossDuringInstall) {
+        this.report(this.lossDuringInstall, this.connection);
       }
       this.isInstalling = false;
+      this.lossDuringInstall = undefined;
     }
   }
 
@@ -514,16 +546,17 @@ export class Network {
 
   /** Turns interception off and forgets the routes. Never rejects: see throwUnreportedError(). */
   async close(): Promise<void> {
-    if (this.requests.size > 0) {
-      await Promise.race([Promise.allSettled(this.requests), sleep(HANDLER_GRACE_MS)]);
+    if (this.runningRequests().length > 0) {
+      await Promise.race([this.waitForHandlers(), sleep(HANDLER_GRACE_MS)]);
     }
-    if (this.hasRoutes && this.attachError) {
+    if (this.attachError) {
       this.report(new Error(`device.route(): ${this.notInterceptedMessage()}`), this.connection);
     }
     this.routes = [];
     await this.inTurn(() => this.turnOff());
     this.bundleId = undefined;
     this.attachError = undefined;
+    this.pending.clear();
     this.connection++;
   }
 
@@ -537,7 +570,7 @@ export class Network {
 
   private notInterceptedMessage(): string {
     const reason = this.attachError ? ` The app in front could not be intercepted: ${this.attachError.message}` : '';
-    return `there are routes, but no running app they apply to. Launch it with device.launchApp().${reason}`;
+    return `routes need a running app to apply to. Launch it with device.launchApp().${reason}`;
   }
 
   private inTurn(action: () => Promise<void>): Promise<void> {
@@ -559,6 +592,9 @@ export class Network {
       await this.attach(front.bundleId);
       this.bundleId = front.bundleId;
     } catch (error) {
+      if (error instanceof InterceptionUnavailableError) {
+        throw error;
+      }
       // often the home screen, before the test launches its app
       debug('the app in front cannot be intercepted, waiting for a launch: %s', error);
       this.attachError = toError(error);
@@ -570,19 +606,26 @@ export class Network {
     let session: NetworkSession | undefined;
     let isLost = false;
     const attached = this.driver.networkBridge!.attach(bundleId, {
-      onRequestPaused: (paused) => this.track(attached.then((current) => this.handle(paused, current))),
-      onClose: (error) => {
+      onRequestPaused: (paused) => {
+        if (session) {
+          // right away, so that close() knows about it
+          void this.handle(paused, session);
+        } else {
+          void attached.then((current) => this.handle(paused, current));
+        }
+      },
+      onSessionLost: (cause) => {
         isLost = true;
+        this.losses.add(cause);
         if (session && this.session === session) {
           this.session = undefined;
         }
+        const error = new Error(`Network interception of ${bundleId} was lost, so its requests reach the real server: ${cause.message}`, { cause });
         if (this.isInstalling) {
-          return;
+          this.lossDuringInstall = error;
+        } else {
+          this.report(error, this.connection);
         }
-        this.report(
-          new Error(`Network interception of ${bundleId} was lost, so its requests reach the real server: ${error.message}`, { cause: error }),
-          this.connection,
-        );
       },
     });
     session = await attached;
@@ -595,54 +638,73 @@ export class Network {
   private async turnOff(): Promise<void> {
     const session = this.session;
     this.session = undefined;
-    this.requests.clear();
-    await session?.close();
+    try {
+      await session?.close();
+    } catch (error) {
+      // the app stays intercepted for a while, and no other session can start on the device
+      this.report(new Error(`Network interception could not be turned off: ${toError(error).message}`, { cause: error }), this.connection);
+    }
   }
 
   /** A request that is still being handled keeps interception on, or it would get the real response. */
   private async turnOffIfUnused(): Promise<void> {
     await this.inTurn(async () => {
-      if (!this.hasRoutes && this.requests.size === 0) {
+      const isUsed = this.hasRoutes || [...this.pending].some((request) => request._session === this.session);
+      if (!isUsed) {
         await this.turnOff();
       }
     });
   }
 
-  private track(handling: Promise<void>): void {
-    this.requests.add(handling);
-    void handling.then(() => {
-      this.requests.delete(handling);
-      if (!this.hasRoutes && this.session) {
-        void this.turnOffIfUnused();
-      }
-    });
+  private runningRequests(): Route[] {
+    return [...this.pending].filter((request) => request._registered && !request._isIdle);
+  }
+
+  private async waitForHandlers(): Promise<void> {
+    for (let running = this.runningRequests(); running.length > 0; running = this.runningRequests()) {
+      await Promise.all(running.map((request) => request._idle));
+    }
   }
 
   /** Never rejects. */
   private async handle(paused: PausedRequest, session: NetworkSession): Promise<void> {
     const connection = this.connection;
     const route = new Route(session, paused.id, new Request(paused));
+    this.pending.add(route);
     try {
-      for (const registered of [...this.routes]) {
-        if (!registered.matches(paused.url) || !this.routes.includes(registered)) {
-          continue;
-        }
-        if (registered.willExpire()) {
-          this.routes = this.routes.filter((other) => other !== registered);
-        }
-        const isHandled = await registered.run(route);
-        if (isHandled) {
-          return;
-        }
-      }
-      await route._continueUnhandled();
+      await this.passToHandlers(route, paused.url);
     } catch (error) {
       this.report(toError(error), connection);
       await route._abortUnlessAnswered().catch((abortError) => debug('abort after an error failed: %s', abortError));
     }
+    this.pending.delete(route);
+    route._setIdle();
+    if (!this.hasRoutes && this.session) {
+      void this.turnOffIfUnused();
+    }
+  }
+
+  private async passToHandlers(route: Route, url: string): Promise<void> {
+    for (const registered of [...this.routes]) {
+      if (!registered.matches(url) || !this.routes.includes(registered)) {
+        continue;
+      }
+      if (registered.willExpire()) {
+        this.routes = this.routes.filter((other) => other !== registered);
+      }
+      const isHandled = await registered.run(route);
+      if (isHandled) {
+        return;
+      }
+    }
+    await route._continueUnhandled();
   }
 
   private report(error: Error, connection: number): void {
+    if (this.losses.has(error)) {
+      // reported when the session was lost
+      return;
+    }
     if (connection !== this.connection) {
       debug('an error after the end of the test: %s', error);
       return;

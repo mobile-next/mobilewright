@@ -147,3 +147,12 @@ export function parseViewTreeOption(value: string | undefined): 'on-failure' | '
 export function resolveInstallAppPaths(installApps: string | string[] | undefined, configDir: string): string[] {
   return toArray(installApps).map((appPath) => isRemoteAppReference(appPath) ? appPath : resolve(configDir, appPath));
 }
+
+/** Gives the device back to the pool also when disconnecting fails, such as with an error of a route handler. */
+export async function disconnectAndRelease(device: { disconnect(): Promise<void> }, release: () => Promise<void>): Promise<void> {
+  try {
+    await device.disconnect();
+  } finally {
+    await release();
+  }
+}

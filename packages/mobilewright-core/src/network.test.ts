@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import type { MobilewrightDriver, NetworkBridge, PausedRequest } from '@mobilewright/protocol';
+import { InterceptionUnavailableError, type MobilewrightDriver, type NetworkBridge, type PausedRequest } from '@mobilewright/protocol';
 import { Device } from './device.js';
 import { setSoftFailureHandler } from './expect.js';
 import type { Route } from './network.js';
@@ -17,6 +17,9 @@ class FakeDevice {
   readonly answers: Record<string, Answer> = {};
   foreground = 'home';
   attachError: Error | undefined;
+  closeError: Error | undefined;
+  /** An answer finds the session gone. */
+  answerLoses: Error | undefined;
   launchedAppReachesForeground = true;
   readonly driver: MobilewrightDriver;
   readonly device: Device;
@@ -58,6 +61,11 @@ class FakeDevice {
         this.callbacks = callbacks;
         const answer = (action: Answer[0]) => async (id: string, details?: unknown): Promise<void> => {
           await Promise.resolve();
+          if (this.answerLoses) {
+            this.callbacks?.onSessionLost(this.answerLoses);
+            this.callbacks = undefined;
+            throw this.answerLoses;
+          }
           this.answers[id] = details === undefined ? [action] : [action, details];
         };
         return {
@@ -67,6 +75,9 @@ class FakeDevice {
           close: async () => {
             this.log.push(`detach ${bundleId}`);
             this.callbacks = undefined;
+            if (this.closeError) {
+              throw this.closeError;
+            }
           },
         };
       },
@@ -97,7 +108,7 @@ class FakeDevice {
   }
 
   loseInterception(message: string): void {
-    this.callbacks!.onClose(new Error(message));
+    this.callbacks!.onSessionLost(new Error(message));
     this.callbacks = undefined;
   }
 }
@@ -400,7 +411,108 @@ test.describe('removing routes', () => {
   });
 });
 
+test.describe('unrouteAll() and routes that expired while their handler runs', () => {
+  async function withRunningExpiredRoute(end: () => void) {
+    const fake = await launched();
+    await fake.device.route('**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      end();
+      await route.fulfill({ body: 'slow' });
+    }, { times: 1 });
+    const id = fake.request(URL_A);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    return { fake, id };
+  }
+
+  test('\'wait\' waits for the handler', async () => {
+    const { fake, id } = await withRunningExpiredRoute(() => {});
+    await fake.device.unrouteAll({ behavior: 'wait' });
+    expect(bodyOf(fake.answers[id])).toBe('slow');
+  });
+
+  test('\'ignoreErrors\' ignores what the handler throws', async () => {
+    const failures = recordFailures();
+    const { fake, id } = await withRunningExpiredRoute(() => { throw new Error('boom'); });
+    await fake.device.unrouteAll({ behavior: 'ignoreErrors' });
+    await expect.poll(() => fake.answers[id]).toEqual(['continue', {}]);
+    expect(failures).toEqual([]);
+  });
+
+  test('\'wait\' does not wait for a request that was left unanswered', async () => {
+    const fake = await launched();
+    await fake.device.route('**', () => {});
+    fake.request(URL_A);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await fake.device.unrouteAll({ behavior: 'wait' });
+    expect(fake.isIntercepting).toBe(true);
+    await fake.device.disconnect();
+  });
+});
+
 test.describe('errors', () => {
+  test('an answer that finds the session gone fails the test once, also for the last route', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', (route) => route.fulfill(), { times: 1 });
+    fake.answerLoses = new Error('network session failed');
+
+    fake.request(URL_A);
+    await expect.poll(() => failures.length).toBe(1);
+    await fake.device.disconnect();
+
+    expect(failures.map((error) => error.message)).toEqual([expect.stringMatching(/was lost.*network session failed/)]);
+  });
+
+  test('interception that cannot be turned off fails the test, and the device is still disconnected', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith(''));
+    fake.closeError = new Error('timed out');
+
+    await fake.device.disconnect();
+
+    expect(failures.map((error) => error.message)).toEqual(['Network interception could not be turned off: timed out']);
+    expect(fake.log.at(-1)).toBe('disconnect');
+  });
+
+  test('a request left unanswered does not fail the test or hold it up', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', () => {});
+    fake.request(URL_A);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const start = Date.now();
+    await fake.device.disconnect();
+
+    expect(Date.now() - start).toBeLessThan(500);
+    expect(failures).toEqual([]);
+  });
+
+  const stops: Record<string, (device: Device) => Promise<void>> = {
+    'launchApp()': (device) => device.launchApp(APP),
+    'terminateApp()': (device) => device.terminateApp(APP),
+    'clearAppData()': (device) => device.clearAppData(APP),
+    'uninstallApp()': (device) => device.uninstallApp(APP),
+  };
+  for (const [name, stop] of Object.entries(stops)) {
+    test(`a handler that is still running after ${name} can fail the test at its end`, async () => {
+      const failures = recordFailures();
+      const fake = await launched();
+      await fake.device.route('**', async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        throw new Error('boom');
+      });
+      fake.request(URL_A);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+
+      await stop(fake.device);
+      await fake.device.disconnect();
+
+      expect(failures.map((error) => error.message)).toEqual(['boom']);
+    });
+  }
+
   test('a handler that throws fails the test and the request', async () => {
     const failures = recordFailures();
     const fake = await launched();
@@ -547,7 +659,7 @@ test.describe('app lifecycle', () => {
     const fake = new FakeDevice();
     await fake.device.route('**', answerWith('mock'));
 
-    await expect(fake.device.openUrl('app://x')).rejects.toThrow(/there are routes, but no running app they apply to.*launchApp\(\)/);
+    await expect(fake.device.openUrl('app://x')).rejects.toThrow(/routes need a running app to apply to.*launchApp\(\)/);
     await fake.device.unrouteAll();
     await fake.device.openUrl('app://x');
   });
@@ -560,6 +672,38 @@ test.describe('app lifecycle', () => {
     await fake.device.disconnect();
 
     expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('The app in front could not be intercepted: cannot attach to home')]);
+  });
+
+  test('removing the routes does not hide that they never applied', async () => {
+    const failures = recordFailures();
+    const fake = new FakeDevice();
+    await fake.device.route('**', answerWith('mock'));
+    await fake.device.unrouteAll();
+
+    await fake.device.disconnect();
+
+    expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('cannot attach to home')]);
+  });
+
+  test('a launch settles it, also when the routes were removed before', async () => {
+    const failures = recordFailures();
+    const fake = new FakeDevice();
+    await fake.device.route('**', answerWith('mock'));
+    await fake.device.unrouteAll();
+    await fake.device.launchApp(APP);
+
+    await fake.device.disconnect();
+
+    expect(failures).toEqual([]);
+  });
+
+  test('without a launched app, route() throws when no app could be intercepted', async () => {
+    const fake = new FakeDevice();
+    fake.foreground = APP;
+    fake.attachError = new InterceptionUnavailableError('already running');
+
+    await expect(fake.device.route('**', answerWith('mock'))).rejects.toThrow('already running');
+    await fake.device.disconnect();
   });
 
   test('routes carry over to the next launch, also of another app', async () => {
@@ -608,22 +752,49 @@ test.describe('app lifecycle', () => {
     expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
   });
 
-  test('installing another app keeps interception on, installing over the running app is not a failure', async () => {
+  test('installing another app keeps interception on, without a gap', async () => {
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    fake.log.length = 0;
+    await fake.device.installApp('other.apk');
+
+    expect(fake.log).toEqual(['installApp other.apk']);
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+  });
+
+  test('an unknown app in front after an install keeps interception on', async () => {
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    fake.driver.getForegroundApp = async () => { throw new Error('could not determine foreground app'); };
+    await fake.device.installApp('other.apk');
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+  });
+
+  test('installing over the running app is not a failure, and the next launch is intercepted', async () => {
     const failures = recordFailures();
     const fake = await launched();
     await fake.device.route('**', answerWith('mock'));
-    await fake.device.installApp('other.apk');
-    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
-
     fake.driver.installApp = async () => {
       fake.foreground = 'home';
       fake.loseInterception('network session failed');
     };
     await fake.device.installApp('app.apk');
+    await expect(fake.device.openUrl('app://x')).rejects.toThrow('launchApp()');
     await fake.device.launchApp(APP);
 
     expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
     expect(failures).toEqual([]);
+  });
+
+  test('losing interception during an install that did not replace the app fails the test', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    fake.driver.installApp = async () => { fake.loseInterception('network session failed'); };
+    await fake.device.installApp('other.apk');
+
+    expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('was lost')]);
   });
 
   test('a driver without a networkBridge says so', async () => {

@@ -1,4 +1,4 @@
-import type { NetworkBridge, NetworkSession, PausedRequest } from './driver.js';
+import { InterceptionUnavailableError, type NetworkBridge, type NetworkSession, type PausedRequest } from './driver.js';
 import type { MobilecliRpcCall, WebViewLogger } from './mobilecli-webview.js';
 
 type Callbacks = Parameters<NetworkBridge['attach']>[1];
@@ -30,6 +30,11 @@ const MOBILECLI_PATIENCE_MS = 60_000;
 const RETRY_DELAY_MS = 100;
 // How long close() waits for answers that are still being sent, and then for the last poll to return
 const CLOSE_GRACE_MS = 5_000;
+// How long close() keeps trying to turn interception off. mobilecli itself may need 10 s
+// when the app does not respond.
+const DISABLE_PATIENCE_MS = 25_000;
+// Requests to remember, to skip one that is delivered again. mobilecli remembers as many.
+const MAX_DELIVERED = 10_000;
 // mobilecli refuses more than 4 calls at once on a connection. One is the poll, and one
 // has to stay free for taps and screen reads.
 const MAX_ANSWERS_IN_FLIGHT = 2;
@@ -66,6 +71,11 @@ function isWorthRetrying(error: Error): boolean {
   return !isReply(error) || error.message.includes('too many concurrent requests');
 }
 
+/** mobilecli passes on the error of its agent when the app cancels the request while it is being answered. */
+function isNotPaused(error: Error): boolean {
+  return isReply(error) && /^(agent error -?\d+: )?request is not paused/.test(error.message);
+}
+
 /** Not the same as an agent that lacks a method, which was left in the app by an older mobilecli. */
 function isMethodNotFound(error: Error): boolean {
   return (error as { code?: unknown }).code === -32601 || error.message.startsWith('method not found: device.network.');
@@ -84,13 +94,14 @@ function assertFits(action: string, params: Record<string, unknown>, body: Buffe
 }
 
 class MobilecliNetworkSession implements NetworkSession {
-  /** When each request was delivered, by id. */
+  /** When each of the last requests was delivered, by id, oldest first. */
   private readonly delivered = new Map<string, number>();
   private readonly answers = new Set<Promise<void>>();
   private answersInFlight = 0;
   private readonly waitingAnswers: Array<() => void> = [];
   private closing: Promise<void> | undefined;
   private ended = false;
+  private lossError: Error | undefined;
   private readonly polling: Promise<void>;
 
   constructor(
@@ -122,30 +133,39 @@ class MobilecliNetworkSession implements NetworkSession {
   }
 
   private async disable(): Promise<void> {
+    // an answer that has not arrived when interception goes off is replaced by the real response
+    await waitAtMost(Promise.allSettled(this.answers), CLOSE_GRACE_MS);
     if (this.ended) {
       return;
     }
-    // an answer that has not arrived when interception goes off is replaced by the real response
-    await waitAtMost(Promise.allSettled(this.answers), CLOSE_GRACE_MS);
     this.ended = true;
-    try {
-      await this.call('device.network.disable', { sessionId: this.sessionId }, CALL_TIMEOUT_MS);
-      // this also ends the poll that is waiting in mobilecli
-      await waitAtMost(this.polling, CLOSE_GRACE_MS);
-    } catch (error) {
-      // mobilecli ends a session by itself when nobody polls it
-      this.log('network: disable failed: %s', toError(error).message);
+    const firstTry = Date.now();
+    while (true) {
+      try {
+        await this.call('device.network.disable', { sessionId: this.sessionId }, CALL_TIMEOUT_MS);
+        break;
+      } catch (cause) {
+        const error = toError(cause);
+        if (!isWorthRetrying(error) || Date.now() - firstTry >= DISABLE_PATIENCE_MS) {
+          throw error;
+        }
+        this.log('network: disable failed, trying again: %s', error.message);
+        await sleep(RETRY_DELAY_MS);
+      }
     }
+    // this also ends the poll that is waiting in mobilecli
+    await waitAtMost(this.polling, CLOSE_GRACE_MS);
   }
 
   /** Interception was lost: nobody asked for it to end. */
   private lose(error: Error): void {
-    if (this.ended || this.closing) {
+    if (this.ended) {
       return;
     }
     this.ended = true;
+    this.lossError = error;
     this.log('network: session lost: %s', error.message);
-    this.callbacks.onClose(error);
+    this.callbacks.onSessionLost(error);
   }
 
   private async poll(): Promise<void> {
@@ -181,6 +201,10 @@ class MobilecliNetworkSession implements NetworkSession {
         continue;
       }
       this.delivered.set(event.requestId, Date.now());
+      if (this.delivered.size > MAX_DELIVERED) {
+        const [oldest] = this.delivered.keys();
+        this.delivered.delete(oldest);
+      }
       const request: PausedRequest = {
         id: event.requestId,
         url: event.url,
@@ -216,10 +240,11 @@ class MobilecliNetworkSession implements NetworkSession {
         } catch (cause) {
           const error = toError(cause);
           if (isSessionOver(error)) {
-            // the poll reports it
-            return;
+            // nothing to report when it was close() that ended the session
+            this.lose(error);
+            break;
           }
-          if (isReply(error) && error.message.startsWith('request is not paused')) {
+          if (isNotPaused(error)) {
             this.assertNotLate(action, requestId);
             // the app cancelled the request
             return;
@@ -231,6 +256,9 @@ class MobilecliNetworkSession implements NetworkSession {
           this.log('network: %s failed, trying again: %s', action, error.message);
           await sleep(RETRY_DELAY_MS);
         }
+      }
+      if (this.lossError) {
+        throw this.lossError;
       }
     } finally {
       this.releaseSlot();
@@ -277,7 +305,10 @@ export function mobilecliNetworkBridge(call: MobilecliRpcCall, log: WebViewLogge
       } catch (cause) {
         const error = toError(cause);
         if (isMethodNotFound(error)) {
-          throw new Error('Network interception needs a newer mobilecli, and is not supported yet on Mobile Next cloud devices', { cause: error });
+          throw new InterceptionUnavailableError('Network interception needs a newer mobilecli, and is not supported yet on Mobile Next cloud devices', { cause: error });
+        }
+        if (error.message.startsWith('a network listener is already running')) {
+          throw new InterceptionUnavailableError(error.message, { cause: error });
         }
         throw error;
       }

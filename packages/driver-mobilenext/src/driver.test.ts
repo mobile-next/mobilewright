@@ -275,7 +275,7 @@ test.describe('webViewBridge', () => {
 test('networkBridge sends its calls with the device id', async () => {
   const { driver, calls } = driverWithRpc({ 'device.network.enable': { sessionId: 's1' }, 'device.network.poll': { events: [], cursor: 0 } });
 
-  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onClose: () => {} });
+  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onSessionLost: () => {} });
   await session.close();
 
   expect(calls[0]).toEqual({ method: 'device.network.enable', params: { deviceId: 'cloud-device', bundleId: 'com.example.app' } });

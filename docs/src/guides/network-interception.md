@@ -104,7 +104,7 @@ test('sends the order', async ({ device, screen }) => {
 });
 ```
 
-`fallback()` takes the same changes as `continue()`. The next handler sees the changed request, but which routes match is always decided by the original URL.
+`fallback()` takes the same changes as `continue()`. The next handler sees the changed request, but which routes match is always decided by the original URL, as Playwright documents it.
 
 To block everything except images:
 
@@ -129,6 +129,8 @@ test('shows the mocked menu', async ({ device, screen }) => {
 
 Mobilewright attaches after the app has come to the foreground, so requests that the app makes while it starts are missed.
 
+If the test has not launched an app, `device.route()` tries the app in front. When that app can't be intercepted, for example because it is the home screen or a release build, `route()` still returns and waits for `device.launchApp()`. Until then no request is intercepted. If the test ends without a launch, it fails and tells you why the app in front could not be intercepted.
+
 An app that is started by `device.openUrl()` is not intercepted. `openUrl()` throws when there are routes and no launched app. Launch the app first, then open the URL.
 
 ## Remove routes
@@ -139,11 +141,19 @@ await device.unroute('**/api/orders', handler); // only the one with this handle
 await device.unrouteAll();
 ```
 
-Handlers that are running go on. `device.unrouteAll({ behavior: 'wait' })` waits for them, and `'ignoreErrors'` ignores what they throw. You don't need to remove routes at the end of a test.
+Handlers that are running go on. `device.unrouteAll({ behavior: 'wait' })` waits for them, and `'ignoreErrors'` ignores what they throw. You don't need to remove routes at the end of a test, unless a handler makes assertions: see below.
 
 ## When a test fails
 
 A handler that throws, including by a failed `expect()`, fails the test, like `expect.soft()` does. The test goes on, and the app gets a network error for the request.
+
+Handlers that make assertions must finish before the test ends. Otherwise a failure can be missed, or an `expect.soft()` can be counted against the next test. Wait for them at the end of the test:
+
+```typescript
+await device.unrouteAll({ behavior: 'wait' });
+```
+
+A handler may also leave a request unanswered, for example to test a loading state. That does not fail the test.
 
 The test also fails when interception stops by itself, for example because the app crashed. Otherwise the rest of the test would use the real server without telling you.
 
@@ -157,4 +167,4 @@ The test also fails when interception stops by itself, for example because the a
 - A body in `fulfill()` or `continue()` can have up to 512 KB. A larger one throws.
 - Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
 - While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
-- HAR files, `waitForRequest()`, `waitForResponse()` and `route.fetch()` are not supported.
+- HAR files, `waitForRequest()`, `waitForResponse()`, `route.fetch()`, `route.fulfill({ response })` and `URLPattern` are not supported.
