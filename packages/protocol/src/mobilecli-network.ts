@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { InterceptionUnavailableError, type NetworkBridge, type NetworkSession, type PausedRequest } from './driver.js';
 import type { MobilecliRpcCall, WebViewLogger } from './mobilecli-webview.js';
 
@@ -5,7 +6,7 @@ type Callbacks = Parameters<NetworkBridge['attach']>[1];
 
 /** One paused request as returned by device.network.poll */
 interface MobilecliPausedEvent {
-  type: string;
+  type: 'paused';
   requestId: string;
   method: string;
   url: string;
@@ -14,8 +15,30 @@ interface MobilecliPausedEvent {
   bodyTruncated?: boolean;
 }
 
+/** How a device.network.fetch ended: with a response or an error */
+interface MobilecliFetchedEvent {
+  type: 'fetched';
+  requestId: string;
+  fetchId: string;
+  url?: string;
+  status?: number;
+  statusText?: string;
+  headers?: Record<string, string>;
+  body?: string | null;
+  error?: string;
+}
+
+type FetchedResponse = Awaited<ReturnType<NetworkSession['fetch']>>;
+
+/** A fetch whose event has not come yet */
+interface PendingFetch {
+  requestId: string;
+  resolve: (response: FetchedResponse) => void;
+  reject: (error: Error) => void;
+}
+
 interface MobilecliPollResponse {
-  events: MobilecliPausedEvent[];
+  events: Array<MobilecliPausedEvent | MobilecliFetchedEvent>;
   cursor: number;
 }
 
@@ -24,8 +47,9 @@ const ENABLE_TIMEOUT_MS = 95_000;
 const POLL_WAIT_MS = 20_000;
 const POLL_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 20_000;
-// mobilecli ends a session that nobody polls for this long, and lets a request continue
-// that nobody answers for this long. Retrying after that is pointless.
+// mobilecli ends a session that nobody polls for this long, and gives up on a request
+// that nobody answers for this long: it lets the request continue, or fails it when it
+// was fetched before. Retrying after that is pointless.
 const MOBILECLI_PATIENCE_MS = 60_000;
 const RETRY_DELAY_MS = 100;
 // How long close() waits for answers that are still being sent, and then for the last poll to return
@@ -38,9 +62,9 @@ const MAX_DELIVERED = 10_000;
 // mobilecli refuses more than 4 calls at once on a connection. One is the poll, and one
 // has to stay free for taps and screen reads.
 const MAX_ANSWERS_IN_FLIGHT = 2;
-const MAX_BODY_BYTES = 512 * 1024;
+const MAX_BODY_BYTES = 4 * 1024 * 1024;
 // The Android agent refuses longer messages, and mobilecli applies the limit on iOS too
-const MAX_MESSAGE_BYTES = 1024 * 1024;
+const MAX_MESSAGE_BYTES = 6 * 1024 * 1024;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -93,9 +117,18 @@ function assertFits(action: string, params: Record<string, unknown>, body: Buffe
   }
 }
 
+function fetchClosedError(): Error {
+  return new Error(
+    'route.fetch(): network interception was turned off, because the test ended or the app was stopped. ' +
+    'To ignore the requests that are still running, call `await device.unrouteAll({ behavior: \'ignoreErrors\' })` before that.',
+  );
+}
+
 class MobilecliNetworkSession implements NetworkSession {
-  /** When each of the last requests was delivered, by id, oldest first. */
-  private readonly delivered = new Map<string, number>();
+  /** Since when each of the last requests waits for its answer, by id, oldest first. */
+  private readonly delivered = new Map<string, { waitingSince: number; wasFetched: boolean }>();
+  /** By fetchId. A fetch leaves when its event comes, or when no event is expected anymore. */
+  private readonly fetches = new Map<string, PendingFetch>();
   private readonly answers = new Set<Promise<void>>();
   private answersInFlight = 0;
   private readonly waitingAnswers: Array<() => void> = [];
@@ -131,12 +164,32 @@ class MobilecliNetworkSession implements NetworkSession {
     await this.answer('abort', requestId, { ...(errorCode !== undefined && { errorCode }) });
   }
 
+  fetch(requestId: string, overrides: Parameters<NetworkSession['fetch']>[1] = {}): Promise<FetchedResponse> {
+    const fetchId = randomUUID();
+    const fetched = new Promise<FetchedResponse>((resolve, reject) => {
+      // before the call, because the event can be here before the reply
+      this.fetches.set(fetchId, { requestId, resolve, reject });
+      this.sendFetch(requestId, fetchId, overrides).catch((error) => {
+        this.fetches.delete(fetchId);
+        reject(toError(error));
+      });
+    });
+    // the caller may not be interested anymore
+    fetched.catch(() => {});
+    return fetched;
+  }
+
   close(): Promise<void> {
     this.closing ??= this.disable();
     return this.closing;
   }
 
   private async disable(): Promise<void> {
+    if (this.fetches.size > 0) {
+      this.rejectFetches(fetchClosedError());
+      // the handlers may still answer now that they have no response
+      await sleep(0);
+    }
     // an answer that has not arrived when interception goes off is replaced by the real response
     await waitAtMost(Promise.allSettled(this.answers), CLOSE_GRACE_MS);
     const isLost = this.ended;
@@ -176,6 +229,21 @@ class MobilecliNetworkSession implements NetworkSession {
     this.lossError = error;
     this.log('network: session lost: %s', error.message);
     this.callbacks.onSessionLost(error);
+    this.rejectFetches(error);
+  }
+
+  /** Rejects the fetches of one request, or all of them. */
+  private rejectFetches(error: Error, requestId?: string): void {
+    for (const [fetchId, fetch] of this.fetches) {
+      if (requestId === undefined || fetch.requestId === requestId) {
+        this.fetches.delete(fetchId);
+        fetch.reject(error);
+      }
+    }
+  }
+
+  private isFetching(requestId: string, otherThan?: string): boolean {
+    return [...this.fetches].some(([fetchId, fetch]) => fetch.requestId === requestId && fetchId !== otherThan);
   }
 
   private async poll(): Promise<void> {
@@ -205,12 +273,16 @@ class MobilecliNetworkSession implements NetworkSession {
     }
   }
 
-  private deliver(events: MobilecliPausedEvent[]): void {
+  private deliver(events: MobilecliPollResponse['events']): void {
     for (const event of events) {
+      if (event.type === 'fetched') {
+        this.deliverFetched(event);
+        continue;
+      }
       if (this.closing || event.type !== 'paused' || this.delivered.has(event.requestId)) {
         continue;
       }
-      this.delivered.set(event.requestId, Date.now());
+      this.delivered.set(event.requestId, { waitingSince: Date.now(), wasFetched: false });
       if (this.delivered.size > MAX_DELIVERED) {
         const [oldest] = this.delivered.keys();
         this.delivered.delete(oldest);
@@ -227,6 +299,46 @@ class MobilecliNetworkSession implements NetworkSession {
     }
   }
 
+  private deliverFetched(event: MobilecliFetchedEvent): void {
+    if (this.delivered.has(event.requestId)) {
+      this.delivered.set(event.requestId, { waitingSince: Date.now(), wasFetched: true });
+    }
+    const fetch = this.fetches.get(event.fetchId);
+    this.fetches.delete(event.fetchId);
+    if (event.error !== undefined) {
+      fetch?.reject(new Error(`route.fetch(): ${event.error}`));
+      return;
+    }
+    fetch?.resolve({
+      url: event.url ?? '',
+      status: event.status ?? 0,
+      statusText: event.statusText ?? '',
+      headers: event.headers ?? {},
+      body: Buffer.from(event.body ?? '', 'base64'),
+    });
+  }
+
+  private async sendFetch(requestId: string, fetchId: string, overrides: NonNullable<Parameters<NetworkSession['fetch']>[1]>): Promise<void> {
+    const { body, ...rest } = overrides;
+    const params = { requestId, fetchId, ...rest, ...(body && { body: body.toString('base64') }) };
+    assertFits('fetch', params, body);
+    if (this.closing || this.ended) {
+      throw this.lossError ?? fetchClosedError();
+    }
+    try {
+      await this.send('fetch', requestId, { sessionId: this.sessionId, ...params }, () => this.fetches.has(fetchId));
+    } catch (cause) {
+      const error = toError(cause);
+      if (isMethodNotFound(error)) {
+        throw new Error('route.fetch() needs a newer mobilecli', { cause });
+      }
+      if (isReply(error) && error !== this.lossError && this.isFetching(requestId, fetchId)) {
+        throw new Error(`route.fetch(): another fetch of this request has not ended yet, also when it timed out here. Wait for it, or answer the request: ${error.message}`, { cause });
+      }
+      throw error;
+    }
+  }
+
   private async answer(action: string, requestId: string, fields: Record<string, unknown>, body?: Buffer): Promise<void> {
     const params = { requestId, ...fields, ...(body && { body: body.toString('base64') }) };
     assertFits(action, params, body);
@@ -238,16 +350,19 @@ class MobilecliNetworkSession implements NetworkSession {
     this.answers.add(sent);
     try {
       await Promise.race([sent, this.abandoned]);
+      // mobilecli drops their results
+      this.rejectFetches(new Error(`route.fetch(): the request was answered with route.${action}() before the response came`), requestId);
     } finally {
       this.answers.delete(sent);
     }
   }
 
-  private async send(action: string, requestId: string, params: Record<string, unknown>): Promise<void> {
+  /** Repeats the call until there is a reply, or `isNeeded` returns false. */
+  private async send(action: string, requestId: string, params: Record<string, unknown>, isNeeded = (): boolean => true): Promise<void> {
     await this.acquireSlot();
     try {
       const firstTry = Date.now();
-      while (!this.ended) {
+      while (!this.ended && isNeeded()) {
         try {
           await this.call(`device.network.${action}`, params, CALL_TIMEOUT_MS);
           return;
@@ -259,8 +374,17 @@ class MobilecliNetworkSession implements NetworkSession {
             break;
           }
           if (isNotPaused(error)) {
-            this.assertNotLate(action, requestId);
+            const fetchId = params['fetchId'] as string | undefined;
+            if (!this.isFetching(requestId, fetchId)) {
+              this.assertNotLate(action, requestId);
+            } else if (fetchId) {
+              // it may only mean that the other fetch is still running
+              throw error;
+            }
             // the app cancelled the request
+            if (fetchId) {
+              throw new Error('route.fetch(): the app cancelled the request');
+            }
             return;
           }
           if (!isWorthRetrying(error) || Date.now() - firstTry > MOBILECLI_PATIENCE_MS) {
@@ -279,10 +403,14 @@ class MobilecliNetworkSession implements NetworkSession {
     }
   }
 
+  /** Only while no fetch is running, because mobilecli does not count that time. */
   private assertNotLate(action: string, requestId: string): void {
-    const waited = Date.now() - (this.delivered.get(requestId) ?? Date.now());
-    if (waited >= MOBILECLI_PATIENCE_MS) {
-      throw new Error(`route.${action}() came ${Math.round(waited / 1000)} s after the request, which went to the real server after ${MOBILECLI_PATIENCE_MS / 1000} s`);
+    const request = this.delivered.get(requestId);
+    const waited = Date.now() - (request?.waitingSince ?? Date.now());
+    if (request && waited >= MOBILECLI_PATIENCE_MS) {
+      const start = request.wasFetched ? 'the last route.fetch() of the request' : 'the request';
+      const outcome = request.wasFetched ? 'failed with a network error' : 'went to the real server';
+      throw new Error(`route.${action}() came ${Math.round(waited / 1000)} s after ${start}, which ${outcome} after ${MOBILECLI_PATIENCE_MS / 1000} s`);
     }
   }
 

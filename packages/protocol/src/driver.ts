@@ -122,6 +122,22 @@ export interface NetworkSession {
   fulfill(requestId: string, response: { status: number; headers?: Record<string, string>; body?: Buffer }): Promise<void>;
   /** Send the request to the server, with the given parts replaced. Headers are added to the request's own. */
   continue(requestId: string, overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer }): Promise<void>;
+  /**
+   * Let the app send the request, with the given parts replaced as in continue(), and return the
+   * response without giving it to the app. The request stays paused. Never adds a time limit.
+   * Rejects when the request fails, the app cancels it, it is answered in the meantime, close() is
+   * called, or interception is lost, then with the error onSessionLost() gets.
+   */
+  fetch(requestId: string, overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer }): Promise<{
+    /** Where the response came from, after redirects. */
+    url: string;
+    status: number;
+    statusText: string;
+    /** Several `set-cookie` headers are one value, separated by line breaks. */
+    headers: Record<string, string>;
+    /** Still compressed when there is a `content-encoding` header. */
+    body: Buffer;
+  }>;
   /** Fail the request with a network error. */
   abort(requestId: string, errorCode?: string): Promise<void>;
   /** Turn interception off and let the paused requests continue. Rejects when it may still be on. */

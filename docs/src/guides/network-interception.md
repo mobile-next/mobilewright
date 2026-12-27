@@ -57,6 +57,47 @@ await route.fulfill({ path: 'fixtures/menu.json' });
 
 `headers` and `contentType` can be set too. With `path`, the content type comes from the file's extension.
 
+## Change a real response
+
+`route.fetch()` gets the real response without giving it to the app. Change it, and pass it on with `fulfill()`:
+
+```typescript
+await device.route('**/coupons/MARVIN.json', async (route) => {
+  const response = await route.fetch();
+  const coupon = await response.json();
+  await route.fulfill({ response, json: { ...coupon, percentOff: 100 } });
+});
+```
+
+With `response`, the app gets the status, headers and body of the real response. `status`, `body`, `json`, `path` and `contentType` each replace one thing. `headers` replaces all headers, so start from the real ones: `{ ...response.headers(), 'x-feature': 'on' }`. The `content-length` is always calculated for you.
+
+The response has `url()`, `status()`, `statusText()`, `ok()`, `headers()`, `body()`, `text()` and `json()`. A body that arrives compressed with gzip, deflate or br is decompressed.
+
+`fetch()` takes the same changes to the request as [`continue()`](#change-a-request), and a `timeout`. The default is 30 seconds, and `0` waits without a limit. After an error or a timeout the handler can still answer:
+
+```typescript
+await device.route('**/menu.json', async (route) => {
+  try {
+    const response = await route.fetch({ timeout: 5_000 });
+    await route.fulfill({ response });
+  } catch {
+    await route.fulfill({ path: 'fixtures/menu.json' });
+  }
+});
+```
+
+An error that the handler does not catch fails the test, and the app gets a network error.
+
+Some things to know:
+
+- The app itself sends the request, not the computer that runs the test as in Playwright. So it works for servers that only the device can reach.
+- The app's own timeout goes on while a handler works. If the app gives up first, `fetch()` throws, and an answer after a slow `fetch()` does nothing.
+- One request can be fetched several times, one after the other. Fetch it before you answer it: after that `fetch()` throws.
+- `continue()` after `fetch()` sends the request to the server again.
+- Several response headers with the same name become one value. `set-cookie` values are separated by line breaks, except on iOS, which joins them with commas.
+- `ETag` and similar headers stay as they are when you change the body.
+- A `fetch()` that is still running when the test ends fails it. To prevent that, end the test with `await device.unrouteAll({ behavior: 'ignoreErrors' })`.
+
 ## Simulate a network error
 
 ```typescript
@@ -164,9 +205,9 @@ The test also fails when interception stops by itself, for example because the a
 - Only debug builds: an iOS build with the `get-task-allow` entitlement, or an Android build with `android:debuggable="true"`.
 - Only `URLSession` data tasks on iOS and OkHttp on Android. Requests from [web views](./webviews.md), Flutter, WebSockets, `HttpURLConnection`, and `URLSession` upload and download tasks go through untouched.
 - On iOS, while there is any route, all requests that continue to the server are sent by Mobilewright's own session, even when no route matches. This skips the app's certificate pinning, private cookies and custom authentication, so a request that the app should reject can succeed. Do not use routes in tests of those features.
-- Answer within 60 seconds. After that the request goes to the real server.
+- Answer within 60 seconds. After that the request goes to the real server. The time starts again when a `route.fetch()` ends, and after a `fetch()` the request fails with a network error instead, so that it is not sent twice.
 - When more than 256 requests are waiting at once, the ones after that go to the real server.
-- A body in `fulfill()` or `continue()` can have up to 512 KB. A larger one throws.
+- A body in `fulfill()`, `continue()` or `fetch()`, and a response that `fetch()` returns, can have up to 4 MB. A larger one throws.
 - Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
 - While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
-- HAR files, `waitForRequest()`, `waitForResponse()`, `route.fetch()`, `route.fulfill({ response })` and `URLPattern` are not supported.
+- HAR files, `waitForRequest()`, `waitForResponse()`, `URLPattern`, and the `maxRedirects`, `maxRetries` and `signal` options of `route.fetch()` are not supported.

@@ -2,8 +2,10 @@ import createDebug from 'debug';
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { InterceptionUnavailableError, type MobilewrightDriver, type NetworkSession, type PausedRequest } from '@mobilewright/protocol';
+import { APIResponse, withLowerCaseNames } from './api-response.js';
 import { reportSoftFailure } from './expect.js';
 import { sleep } from './sleep.js';
+import { raceWithTimeout } from './timeout.js';
 import { globToRegExp } from './url-match.js';
 
 const debug = createDebug('mw:network');
@@ -12,6 +14,10 @@ const debug = createDebug('mw:network');
 const HANDLER_GRACE_MS = 1_000;
 // How long after device.installApp() a replaced app may take to be noticed as lost
 const INSTALL_EFFECT_MS = 5_000;
+// Playwright's default for route.fetch()
+const FETCH_TIMEOUT_MS = 30_000;
+// setTimeout() fires at once when it gets more
+const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
 // Playwright's error codes for route.abort()
 const ERROR_CODES = new Set([
@@ -58,9 +64,17 @@ export interface RequestOverrides {
   postData?: unknown;
 }
 
+export interface FetchOptions extends RequestOverrides {
+  /** In milliseconds. Default: 30000. 0 waits without a limit. */
+  timeout?: number;
+}
+
 export interface FulfillOptions {
-  /** Default: 200. */
+  /** A response of `route.fetch()`, to answer with everything of it that the other options do not replace. */
+  response?: APIResponse;
+  /** Default: the status of `response`, or 200. */
   status?: number;
+  /** Replaces all headers of `response`. The `content-length` is always calculated from the body. */
   headers?: Record<string, string>;
   /** Sets the `content-type` header. */
   contentType?: string;
@@ -69,14 +83,6 @@ export interface FulfillOptions {
   json?: unknown;
   /** Responds with this file. The content type is inferred from its extension. */
   path?: string;
-}
-
-function withLowerCaseNames(headers: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(
-    Object.entries(headers)
-      .filter(([, value]) => value !== undefined)
-      .map(([name, value]) => [name.toLowerCase(), String(value)]),
-  );
 }
 
 /** A request the app made. */
@@ -131,6 +137,14 @@ export class Request {
     }
   }
 
+  /** The request with further changes, which it does not get itself. @internal */
+  _with(overrides: RequestOverrides): Request {
+    const changed = new Request(this.paused);
+    Object.assign(changed.overrides, this.overrides);
+    changed._override(overrides);
+    return changed;
+  }
+
   /** @internal */
   _override({ url, method, headers, postData }: RequestOverrides): void {
     if (url) {
@@ -183,7 +197,9 @@ export class Request {
 export class Route {
   /** Set while the route can be answered. Called with false for fallback(). */
   private finish: ((handled: boolean) => void) | undefined;
-  private isAnswered = false;
+  /** @internal */
+  _isAnswered = false;
+  private wasFetched = false;
   private isHandlerRunning = false;
   private lastAnswer: Promise<void> | undefined;
   /** The route whose handler has the request, or had it last. @internal */
@@ -222,7 +238,33 @@ export class Route {
     return this._request;
   }
 
-  /** Answer with the given response. The request does not reach the server. */
+  /**
+   * Let the app send the request to the server, optionally with changes, and return the response without
+   * giving it to the app. The request still has to be answered, usually with `fulfill({ response })`.
+   */
+  fetch<T = any>(options: FetchOptions = {}): Promise<APIResponse<T>> {
+    const response = this.fetchResponse<T>(options);
+    // the handler may answer without waiting for it
+    response.catch(() => {});
+    return response;
+  }
+
+  private async fetchResponse<T>({ timeout = FETCH_TIMEOUT_MS, ...overrides }: FetchOptions): Promise<APIResponse<T>> {
+    if (!this.finish) {
+      throw new Error('Route is already handled! route.fetch() has to come before the answer, because the app sends the request');
+    }
+    const request = this._request._with(overrides);
+    const changes = request._changes();
+    this.wasFetched = true;
+    const fetched = this._session.fetch(this.id, changes);
+    const isLimited = timeout > 0 && timeout <= MAX_TIMEOUT_MS;
+    const response = await (isLimited
+      ? raceWithTimeout(fetched, timeout, `route.fetch(): Timeout ${timeout}ms exceeded while waiting for the response to ${request.method()} ${request.url()}`)
+      : fetched);
+    return new APIResponse<T>(response);
+  }
+
+  /** Answer with the given response. Unless it comes from `fetch()`, the request does not reach the server. */
   fulfill(options: FulfillOptions = {}): Promise<void> {
     return this.answer(async () => {
       const response = await toResponse(options);
@@ -282,22 +324,30 @@ export class Route {
     return handled;
   }
 
+  /**
+   * After an error that is ignored: whether the request is done with. One that was fetched may have reached the
+   * server, so it fails instead of being sent again.
+   * @internal
+   */
+  async _failIfFetched(): Promise<boolean> {
+    if (this.wasFetched) {
+      await this._abortUnlessAnswered();
+      return true;
+    }
+    return this._isAnswered;
+  }
+
   /** @internal */
   async _continueUnhandled(): Promise<void> {
     await this._session.continue(this.id, this._request._changes());
-    this.isAnswered = true;
+    this._isAnswered = true;
   }
 
   /** Let the app go on after an error. @internal */
   async _abortUnlessAnswered(): Promise<void> {
-    if (!this.isAnswered) {
+    if (!this._isAnswered) {
       await this._session.abort(this.id, 'failed');
     }
-  }
-
-  /** @internal */
-  get _isAnswered(): boolean {
-    return this.isAnswered;
   }
 
   private takeFinish(): (handled: boolean) => void {
@@ -328,7 +378,7 @@ export class Route {
     }
     const sent = send().then(
       () => {
-        this.isAnswered = true;
+        this._isAnswered = true;
         finish(true);
       },
       (error) => {
@@ -346,11 +396,15 @@ export class Route {
 }
 
 async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSession['fulfill']>[1]> {
-  const { status = 200, contentType, json, path } = options;
+  const { response, contentType, json, path } = options;
   if (json !== undefined && options.body !== undefined) {
     throw new Error('Can specify either body or json parameters');
   }
-  const headers = withLowerCaseNames(options.headers ?? {});
+  const status = options.status ?? response?.status() ?? 200;
+  const fetchedHeaders = response?.headers() ?? {};
+  const headers = withLowerCaseNames(options.headers ?? fetchedHeaders);
+  // the fetched body may still be compressed, any other one is not
+  let encoding = options.headers && json === undefined ? headers['content-encoding'] : undefined;
   let body = options.body;
   if (path) {
     body = await readFile(path);
@@ -358,13 +412,23 @@ async function toResponse(options: FulfillOptions): Promise<Parameters<NetworkSe
   } else if (json !== undefined) {
     body = JSON.stringify(json);
     headers['content-type'] = 'application/json';
+  } else if (body === undefined && response) {
+    body = await response.body();
+    encoding = fetchedHeaders['content-encoding'];
+  }
+  delete headers['content-encoding'];
+  if (encoding !== undefined) {
+    headers['content-encoding'] = encoding;
   }
   if (contentType) {
     headers['content-type'] = contentType;
   }
   const bytes = typeof body === 'string' ? Buffer.from(body, 'utf-8') : body;
+  if (bytes) {
+    delete headers['content-length'];
+  }
   if (bytes && bytes.length > 0) {
-    headers['content-length'] ??= String(bytes.length);
+    headers['content-length'] = String(bytes.length);
   }
   return { status, headers, ...(bytes && { body: bytes }) };
 }
@@ -420,7 +484,7 @@ class RegisteredRoute {
       return await route._run(this.handler);
     } catch (error) {
       if (this.ignoreErrors) {
-        return route._isAnswered;
+        return route._failIfFetched();
       }
       throw error;
     }
