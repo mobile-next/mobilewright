@@ -416,6 +416,18 @@ test.describe('fetch()', () => {
     }
   });
 
+  test('refuses a postData that has no JSON form, before it sends anything', async () => {
+    for (const postData of [() => 1, Symbol('s'), { toJSON: () => undefined }]) {
+      let message = '';
+      const { fake } = await answerOf({}, async (route) => {
+        await route.fetch({ postData }).catch((error: Error) => { message = error.message; });
+        await route.fulfill();
+      }, { method: 'POST', body: Buffer.from('original') });
+      expect(message).toBe('route.fetch(): postData can be a string, a Buffer or a value with a JSON form');
+      expect(fake.fetches).toEqual([]);
+    }
+  });
+
   test('without a header the request had is refused', async () => {
     let message = '';
     const { fake } = await answerOf({}, async (route) => {
@@ -682,6 +694,19 @@ test.describe('fetch()', () => {
       });
     }
 
+    test('decompresses deflate without a zlib header that starts like one, up to the same limit', async () => {
+      // a stored block with a padding bit set, and an empty last one
+      const block = (text: string) => Buffer.concat([Buffer.from([0x08, text.length, 0, ~text.length & 0xff, 0xff]), Buffer.from(text)]);
+      const lastBlock = Buffer.from([1, 0, 0, 0xff, 0xff]);
+      const fits = await responseFor({ headers: { 'content-encoding': 'deflate' }, body: Buffer.concat([block('hello'), lastBlock]) });
+      const tooLarge = await responseFor({
+        headers: { 'content-encoding': 'deflate' }, body: Buffer.concat([block('hello'), deflateRawSync(Buffer.alloc(4 * 1024 * 1024))]),
+      });
+
+      expect(await fits.text()).toBe('hello');
+      await expect(tooLarge.body()).rejects.toThrow('it is larger than 4194304 bytes');
+    });
+
     test('refuses a body over 4 MB once decompressed, only when it is read', async () => {
       const limit = 4 * 1024 * 1024;
       const fits = await responseFor({ headers: { 'content-encoding': 'gzip' }, body: gzipSync(Buffer.alloc(limit)) });
@@ -762,6 +787,8 @@ test.describe('fetch()', () => {
       expect(await answerWithResponse({}, { ...empty, status: 304 })).toEqual({ status: 304, headers: { 'content-length': '99', 'content-encoding': 'gzip' } });
       expect(await answerWithResponse({ status: 304 })).toEqual({ status: 304, headers });
       expect(await answerWithResponse({ status: 204 })).toEqual({ status: 204, headers: { 'content-type': 'text/plain', 'set-cookie': 'a=1\nb=2' } });
+      // an empty body that the test gives is really empty
+      expect(await answerWithResponse({ status: 304, body: '' })).toEqual({ status: 304, headers: { ...headers, 'content-length': '0' } });
       const mocked = await answerOf({}, (route) => route.fulfill({ json: [1] }), { method: 'HEAD' });
       expect(mocked.answer[1]).toEqual({ status: 200, headers: { 'content-type': 'application/json', 'content-length': '3' } });
     });

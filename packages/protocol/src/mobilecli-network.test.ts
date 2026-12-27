@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { getEventListeners } from 'node:events';
 import { InterceptionUnavailableError, RequestCanceledError, type NetworkSession, type PausedRequest } from './driver.js';
 import { mobilecliNetworkBridge } from './mobilecli-network.js';
 import type { MobilecliRpcCall } from './mobilecli-webview.js';
@@ -577,6 +578,56 @@ test.describe('fetch()', () => {
     await session.fulfill('r3', { status: 200 });
 
     expect(mobilecli.callsOf(FETCH)).toEqual([]);
+    await session.close();
+  });
+
+  test('with a signal that is aborted already rejects with its very reason, and sends nothing', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session } = await attach(mobilecli);
+    const reason = { code: 'my reason' };
+
+    const error = await session.fetch('r1', {}, { signal: AbortSignal.abort(reason) }).catch((thrown: unknown) => thrown);
+
+    expect(error).toBe(reason);
+    expect(mobilecli.callsOf(FETCH)).toEqual([]);
+    await session.close();
+  });
+
+  test('leaves no listener on its signal, however it ends', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session } = await attach(mobilecli);
+    const { signal } = new AbortController();
+    const listeners = (): number => getEventListeners(signal, 'abort').length;
+
+    mobilecli.onFetch = (call) => mobilecli.send(fetchedEvent(call));
+    await session.fetch('r1', {}, { signal });
+    expect(listeners()).toBe(0);
+    mobilecli.onFetch = (call) => mobilecli.send(failedFetchEvent(call, 'connection refused'));
+    await session.fetch('r2', {}, { signal }).catch(() => {});
+    expect(listeners()).toBe(0);
+    mobilecli.failures[FETCH] = [rpcError('invalid url')];
+    await session.fetch('r3', {}, { signal }).catch(() => {});
+    expect(listeners()).toBe(0);
+    mobilecli.onFetch = () => {};
+    const fetched = session.fetch('r4', {}, { signal }).catch(() => {});
+    expect(listeners()).toBe(1);
+    await session.close();
+    await fetched;
+    expect(listeners()).toBe(0);
+  });
+
+  test('that mobilecli has not accepted does not hide that an answer is late', async () => {
+    const mobilecli = new FakeMobilecli();
+    const { session, requests } = await attach(mobilecli);
+    mobilecli.pause(pausedEvent('r1'));
+    await expect.poll(() => requests.length).toBe(1);
+    skip(61_000);
+    // it is being tried again while the answer is sent
+    mobilecli.failures[FETCH] = ['lose the call'];
+    void session.fetch('r1');
+    mobilecli.failures['device.network.fulfill'] = [rpcError('request is not paused: r1')];
+
+    await expect(session.fulfill('r1', { status: 200 })).rejects.toThrow('route.fulfill() came 61 s after the request');
     await session.close();
   });
 

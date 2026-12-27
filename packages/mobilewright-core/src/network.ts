@@ -173,7 +173,12 @@ export class Request {
     const isText = typeof postData === 'string';
     const isJsonExpected = contentType?.split(';')[0].trim().toLowerCase() === 'application/json';
     const isJson = !Buffer.isBuffer(postData) && (!isText || (isJsonExpected && !isParsable(postData)));
-    this._override({ postData: isJson ? JSON.stringify(postData) : postData });
+    const body = isJson ? JSON.stringify(postData) : postData;
+    // such as a function
+    if (body === undefined) {
+      throw new Error('route.fetch(): postData can be a string, a Buffer or a value with a JSON form');
+    }
+    this._override({ postData: body });
     if (contentType === undefined) {
       this.overrides.headers = { ...headers, 'content-type': isJson ? 'application/json' : 'application/octet-stream' };
     }
@@ -473,6 +478,7 @@ async function toResponse(options: FulfillOptions, requestMethod: string): Promi
   // the fetched body may still be compressed, and so may a Buffer or file the test gives, but no text
   const isText = json !== undefined || typeof options.body === 'string';
   let encoding = options.headers && !isText ? headers['content-encoding'] : undefined;
+  const isFetchedBody = !path && json === undefined && options.body === undefined;
   let body = options.body;
   if (path) {
     body = await readFile(path);
@@ -480,7 +486,7 @@ async function toResponse(options: FulfillOptions, requestMethod: string): Promi
   } else if (json !== undefined) {
     body = JSON.stringify(json);
     headers['content-type'] = 'application/json';
-  } else if (body === undefined && response) {
+  } else if (isFetchedBody && response) {
     body = await response.body();
     encoding = fetchedHeaders['content-encoding'];
   }
@@ -499,7 +505,7 @@ async function toResponse(options: FulfillOptions, requestMethod: string): Promi
     // there is no body, but except for 204 the length may tell how long it would be
     if (status === 204) {
       delete headers['content-length'];
-    } else if (bytes && bytes.length > 0) {
+    } else if (bytes && (bytes.length > 0 || !isFetchedBody)) {
       headers['content-length'] = String(bytes.length);
     }
     return { status, headers };

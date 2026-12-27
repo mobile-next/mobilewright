@@ -13,10 +13,15 @@ const inflateZlib: Decompress = promisify(inflate);
 const inflateWithoutHeader: Decompress = promisify(inflateRaw);
 const decompressGzip: Decompress = promisify(gunzip);
 
+/** RFC 1950: compression method 8, and the first two bytes are a multiple of 31. */
+function hasZlibHeader(data: Buffer): boolean {
+  return data.length >= 2 && (data[0] & 0x0f) === 8 && data.readUInt16BE(0) % 31 === 0;
+}
+
 const DECOMPRESS = new Map<string, Decompress>([
   ['br', promisify(brotliDecompress)],
   // some servers leave out the zlib header, which browsers accept
-  ['deflate', (data, options) => ((data[0] & 0x0f) === 8 ? inflateZlib : inflateWithoutHeader)(data, options)],
+  ['deflate', (data, options) => (hasZlibHeader(data) ? inflateZlib : inflateWithoutHeader)(data, options)],
   ['gzip', decompressGzip],
   ['x-gzip', decompressGzip],
 ]);

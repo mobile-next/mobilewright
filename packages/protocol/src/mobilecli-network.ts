@@ -35,6 +35,8 @@ type FetchedResponse = Awaited<ReturnType<NetworkSession['fetch']>>;
 /** A fetch whose event has not come yet */
 interface PendingFetch {
   requestId: string;
+  /** mobilecli replied that it runs */
+  isAccepted: boolean;
   resolve: (response: FetchedResponse) => void;
   reject: (error: Error) => void;
 }
@@ -168,17 +170,24 @@ class MobilecliNetworkSession implements NetworkSession {
 
   fetch(requestId: string, overrides: Parameters<NetworkSession['fetch']>[1] = {}, { signal }: { signal?: AbortSignal } = {}): Promise<FetchedResponse> {
     const fetchId = randomUUID();
+    let onAbort = (): void => {};
     const fetched = new Promise<FetchedResponse>((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(signal.reason);
+        return;
+      }
+      onAbort = () => reject(signal?.reason);
+      signal?.addEventListener('abort', onAbort);
       // before the call, because the event can be here before the reply
-      this.fetches.set(fetchId, { requestId, resolve, reject });
-      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+      this.fetches.set(fetchId, { requestId, isAccepted: false, resolve, reject });
       this.sendFetch(requestId, fetchId, overrides, signal).catch((error) => {
         this.fetches.delete(fetchId);
         reject(toError(error));
       });
     });
-    // the caller may not be interested anymore
-    fetched.catch(() => {});
+    // also handles the error, because the caller may not be interested anymore
+    const removeListener = (): void => signal?.removeEventListener('abort', onAbort);
+    fetched.then(removeListener, removeListener);
     return fetched;
   }
 
@@ -245,8 +254,8 @@ class MobilecliNetworkSession implements NetworkSession {
     }
   }
 
-  private isFetching(requestId: string, otherThan?: string): boolean {
-    return [...this.fetches].some(([fetchId, fetch]) => fetch.requestId === requestId && fetchId !== otherThan);
+  private otherFetches(requestId: string, fetchId?: string): PendingFetch[] {
+    return [...this.fetches].filter(([id, fetch]) => fetch.requestId === requestId && id !== fetchId).map(([, fetch]) => fetch);
   }
 
   private async poll(): Promise<void> {
@@ -335,11 +344,13 @@ class MobilecliNetworkSession implements NetworkSession {
       throw this.lossError ?? fetchClosedError();
     }
     try {
-      signal?.throwIfAborted();
       const isNeeded = (): boolean => this.fetches.has(fetchId) && !signal?.aborted;
       const isAccepted = await this.send('fetch', requestId, { sessionId: this.sessionId, ...params }, isNeeded);
-      if (!isAccepted) {
-        // no event will come
+      const fetch = this.fetches.get(fetchId);
+      if (isAccepted && fetch) {
+        fetch.isAccepted = true;
+      } else {
+        // no event will come, or it is here already
         this.fetches.delete(fetchId);
       }
     } catch (cause) {
@@ -347,7 +358,7 @@ class MobilecliNetworkSession implements NetworkSession {
       if (isMethodNotFound(error)) {
         throw new Error('route.fetch() needs a newer mobilecli', { cause });
       }
-      if (isReply(error) && error !== this.lossError && this.isFetching(requestId, fetchId)) {
+      if (isReply(error) && error !== this.lossError && this.otherFetches(requestId, fetchId).length > 0) {
         throw new Error(`route.fetch(): another fetch of this request has not ended yet, also when it timed out here. Wait for it, or answer the request: ${error.message}`, { cause });
       }
       throw error;
@@ -390,7 +401,7 @@ class MobilecliNetworkSession implements NetworkSession {
           }
           if (isNotPaused(error)) {
             const fetchId = params['fetchId'] as string | undefined;
-            if (!this.isFetching(requestId, fetchId)) {
+            if (!this.otherFetches(requestId, fetchId).some((fetch) => fetch.isAccepted)) {
               this.assertNotLate(action, requestId);
             }
             // the app cancelled the request
