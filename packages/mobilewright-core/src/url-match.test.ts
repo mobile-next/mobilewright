@@ -21,8 +21,8 @@ const CASES: Array<[glob: string, url: string, matches: boolean]> = [
   ['**/coupons/ZAPHOD.json', 'https://example.com/coupons/ZAPHOD.json', true],
   ['**/coupons/ZAPHOD.json', 'https://example.com/coupons/ZAPHOD.json?a=1', false],
   ['https://Example.com', 'https://example.com/', true],
-  ['https://*.Example.com/A/**', 'https://api.example.com/A/b/c', true],
-  ['https://*.Example.com/A/**', 'https://api.example.com/a/b/c', false],
+  ['https://*.LocalHost/A/**', 'https://api.localhost/A/b/c', true],
+  ['https://*.LocalHost/A/**', 'https://api.localhost/a/b/c', false],
   ['http*://example.com/**', 'https://example.com/a', true],
 ];
 
