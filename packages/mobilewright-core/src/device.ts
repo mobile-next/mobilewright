@@ -180,7 +180,7 @@ export class Device {
 
   /**
    * Handle the network requests of the app whose URL matches, like Playwright's `context.route()`.
-   * `url` is a glob, a RegExp, or a function that gets the URL. The newest matching route goes first.
+   * `url` is a glob, a RegExp, a `URLPattern`, or a function that gets the URL. The newest matching route goes first.
    *
    * Applies to the app this device launched, and to the ones it launches later, until the device
    * disconnects. Resolves once requests are really being intercepted, or, when no app is running,

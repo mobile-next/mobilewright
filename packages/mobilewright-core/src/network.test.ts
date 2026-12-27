@@ -192,6 +192,60 @@ test.describe('which route handles a request', () => {
     await expect.poll(() => fake.isIntercepting).toBe(false);
   });
 
+  /** Matches the pathname, like `new URLPattern({ pathname })`. Not an instance of a global class. */
+  function polyfilledPattern(pathname: string) {
+    const exec = (url: string) => (new URL(url).pathname === pathname ? {} : null);
+    return { protocol: '*', hostname: '*', pathname, exec, test: (url: string) => exec(url) !== null };
+  }
+
+  for (const hasGlobal of [true, false]) {
+    test(`a URLPattern of a polyfill matches, and unroute() takes it, ${hasGlobal ? 'with' : 'without'} the global class`, async () => {
+      const original = Object.getOwnPropertyDescriptor(globalThis, 'URLPattern');
+      if (hasGlobal) {
+        Object.defineProperty(globalThis, 'URLPattern', { value: class {}, configurable: true });
+      } else {
+        delete (globalThis as { URLPattern?: unknown }).URLPattern;
+      }
+      try {
+        const fake = await launched();
+        const pattern = polyfilledPattern('/api/a.json');
+        await fake.device.route('**', answerWith('other'));
+        await fake.device.route(pattern, answerWith('pattern'));
+
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+        expect(bodyOf(await fake.fetch(URL_B))).toBe('other');
+        expect(bodyOf(await fake.fetch('not a url'))).toBe('other');
+        await fake.device.unroute(polyfilledPattern('/api/a.json'));
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+        await fake.device.unroute(pattern);
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('other');
+      } finally {
+        delete (globalThis as { URLPattern?: unknown }).URLPattern;
+        if (original) {
+          Object.defineProperty(globalThis, 'URLPattern', original);
+        }
+      }
+    });
+  }
+
+  test('the URLPattern of Node.js matches', async () => {
+    const { URLPattern } = globalThis as { URLPattern?: new (init: { pathname: string }) => ReturnType<typeof polyfilledPattern> };
+    test.skip(!URLPattern, 'this Node.js has no URLPattern');
+    const fake = await launched();
+    await fake.device.route('**', answerWith('other'));
+    await fake.device.route(new URLPattern!({ pathname: '/api/:name.json' }), answerWith('pattern'));
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+    expect(bodyOf(await fake.fetch('https://example.com/a.json'))).toBe('other');
+  });
+
+  test('anything else is refused', async () => {
+    const fake = await launched();
+    for (const url of [new URL(URL_A), null, 5]) {
+      await expect(fake.device.route(url as never, answerWith(''))).rejects.toThrow('url parameter should be string, RegExp, URLPattern or function');
+    }
+  });
+
   test('a malformed glob is refused', async () => {
     const fake = await launched();
     await expect(fake.device.route('**/{a', answerWith(''))).rejects.toThrow('unmatched \'{\'');

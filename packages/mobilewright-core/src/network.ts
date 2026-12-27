@@ -6,7 +6,7 @@ import { APIResponse, withLowerCaseNames } from './api-response.js';
 import { reportSoftFailure } from './expect.js';
 import { sleep } from './sleep.js';
 import { raceWithTimeout } from './timeout.js';
-import { globToRegExp } from './url-match.js';
+import { globToRegExp, isURLPattern, type UrlPatternLike } from './url-match.js';
 
 const debug = createDebug('mw:network');
 
@@ -48,8 +48,8 @@ const CONTENT_TYPES: Record<string, string> = {
   '.zip': 'application/zip',
 };
 
-/** Which requests a route handles: a glob, a RegExp, or a function that gets the URL. */
-export type RouteUrl = string | RegExp | ((url: URL) => boolean);
+/** Which requests a route handles: a glob, a RegExp, a URLPattern, or a function that gets the URL. */
+export type RouteUrl = string | RegExp | UrlPatternLike | ((url: URL) => boolean);
 
 /** Answers a request, by calling one of the methods of `route`. */
 export type RouteHandler = (route: Route, request: Request) => unknown;
@@ -448,8 +448,8 @@ class RegisteredRoute {
       this.pattern = globToRegExp(url);
     } else if (url instanceof RegExp) {
       this.pattern = url;
-    } else if (typeof url !== 'function') {
-      throw new Error('url parameter should be string, RegExp or function');
+    } else if (typeof url !== 'function' && !isURLPattern(url)) {
+      throw new Error('url parameter should be string, RegExp, URLPattern or function');
     }
   }
 
@@ -460,6 +460,9 @@ class RegisteredRoute {
     }
     if (typeof this.url === 'function') {
       return URL.canParse(requestUrl) && this.url(new URL(requestUrl));
+    }
+    if (isURLPattern(this.url)) {
+      return URL.canParse(requestUrl) && this.url.test(new URL(requestUrl).href);
     }
     // a /g or /y regexp starts where its last match ended
     this.pattern!.lastIndex = 0;

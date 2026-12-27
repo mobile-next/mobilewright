@@ -28,15 +28,18 @@ Your app has to be a debug build that makes its requests with `URLSession` (iOS)
 
 ## Choosing requests
 
-The first argument is a glob, a regular expression, or a function that gets the URL:
+The first argument is a glob, a regular expression, a [`URLPattern`](https://developer.mozilla.org/en-US/docs/Web/API/URL_Pattern_API), or a function that gets the URL:
 
 ```typescript
 await device.route('**/api/orders', handler);
 await device.route(/\/api\/v\d+\/orders$/, handler);
+await device.route(new URLPattern({ pathname: '/api/orders/:id' }), handler);
 await device.route((url) => url.searchParams.get('page') === '2', handler);
 ```
 
 A glob has to match the whole URL, including the query string. `*` matches anything but a slash, `**` matches slashes too, and `{png,jpg}` matches either.
+
+Node.js has `URLPattern` since version 24. On Node.js 22 use a polyfill, such as `urlpattern-polyfill`.
 
 When several routes match, the newest one handles the request. A request that no route matches goes to the real server.
 
@@ -210,4 +213,4 @@ The test also fails when interception stops by itself, for example because the a
 - A body in `fulfill()`, `continue()` or `fetch()`, and a response that `fetch()` returns, can have up to 4 MB. A larger one throws.
 - Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
 - While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
-- HAR files, `waitForRequest()`, `waitForResponse()`, `URLPattern`, and the `maxRedirects`, `maxRetries` and `signal` options of `route.fetch()` are not supported.
+- HAR files, `waitForRequest()`, `waitForResponse()`, and the `maxRedirects`, `maxRetries` and `signal` options of `route.fetch()` are not supported.
