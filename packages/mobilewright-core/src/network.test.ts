@@ -694,6 +694,17 @@ test.describe('fetch()', () => {
       });
     }
 
+    // valid raw deflate: a stored block and an empty last one. The first passes for a zlib header
+    for (const [start, length] of [['081d00e2ff', 29], ['881c00e3ff', 28]] as const) {
+      test(`decompresses deflate without a zlib header that starts with ${start}`, async () => {
+        const text = 'x'.repeat(length);
+        const body = Buffer.concat([Buffer.from(start, 'hex'), Buffer.from(text), Buffer.from('010000ffff', 'hex')]);
+        const response = await responseFor({ headers: { 'content-encoding': 'deflate' }, body });
+
+        expect(await response.text()).toBe(text);
+      });
+    }
+
     test('decompresses deflate without a zlib header that starts like one, up to the same limit', async () => {
       // a stored block with a padding bit set, and an empty last one
       const block = (text: string) => Buffer.concat([Buffer.from([0x08, text.length, 0, ~text.length & 0xff, 0xff]), Buffer.from(text)]);

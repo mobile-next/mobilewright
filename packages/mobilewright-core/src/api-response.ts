@@ -13,15 +13,23 @@ const inflateZlib: Decompress = promisify(inflate);
 const inflateWithoutHeader: Decompress = promisify(inflateRaw);
 const decompressGzip: Decompress = promisify(gunzip);
 
-/** RFC 1950: compression method 8, and the first two bytes are a multiple of 31. */
-function hasZlibHeader(data: Buffer): boolean {
-  return data.length >= 2 && (data[0] & 0x0f) === 8 && data.readUInt16BE(0) % 31 === 0;
+/** Some servers leave out the zlib header, which browsers accept. A body without one can look as if it had one. */
+async function decompressDeflate(data: Buffer, options: { maxOutputLength: number }): Promise<Buffer> {
+  try {
+    return await inflateZlib(data, options);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') {
+      throw error;
+    }
+    return inflateWithoutHeader(data, options).catch((rawError: NodeJS.ErrnoException) => {
+      throw rawError.code === 'ERR_BUFFER_TOO_LARGE' ? rawError : error;
+    });
+  }
 }
 
 const DECOMPRESS = new Map<string, Decompress>([
   ['br', promisify(brotliDecompress)],
-  // some servers leave out the zlib header, which browsers accept
-  ['deflate', (data, options) => (hasZlibHeader(data) ? inflateZlib : inflateWithoutHeader)(data, options)],
+  ['deflate', decompressDeflate],
   ['gzip', decompressGzip],
   ['x-gzip', decompressGzip],
 ]);
