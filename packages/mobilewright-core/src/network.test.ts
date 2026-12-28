@@ -1,13 +1,16 @@
 import { test, expect } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { InterceptionUnavailableError, type MobilewrightDriver, type NetworkBridge, type PausedRequest } from '@mobilewright/protocol';
+import { brotliCompressSync, deflateRawSync, deflateSync, gzipSync } from 'node:zlib';
+import { InterceptionUnavailableError, RequestCanceledError, mobilecliNetworkBridge, type MobilecliRpcCall, type MobilewrightDriver, type NetworkBridge, type NetworkSession, type PausedRequest } from '@mobilewright/protocol';
 import { Device } from './device.js';
 import { setSoftFailureHandler } from './expect.js';
 import type { Route } from './network.js';
+import type { APIResponse } from './api-response.js';
 
 const APP = 'com.example.app';
 const OTHER_APP = 'com.example.other';
 
+type Fetched = Awaited<ReturnType<NetworkSession['fetch']>>;
 type Answer = [action: 'fulfill' | 'continue' | 'abort', details?: unknown];
 
 /** A device whose driver records what it is asked to do. */
@@ -15,6 +18,11 @@ class FakeDevice {
   /** Every driver call, in order. */
   readonly log: string[] = [];
   readonly answers: Record<string, Answer> = {};
+  /** The overrides of every fetch(). */
+  readonly fetches: unknown[] = [];
+  readonly signals: Array<AbortSignal | undefined> = [];
+  /** How the server responds to the next fetches. */
+  server: () => Promise<Partial<Fetched>> = async () => ({});
   foreground = 'home';
   attachError: Error | undefined;
   /** The session is gone before attach() returns. */
@@ -77,6 +85,12 @@ class FakeDevice {
           fulfill: answer('fulfill'),
           continue: answer('continue'),
           abort: answer('abort'),
+          fetch: async (_id, overrides, options) => {
+            this.fetches.push(overrides);
+            this.signals.push(options?.signal);
+            const response = await this.server();
+            return { url: 'https://example.com/final', status: 200, statusText: 'OK', headers: {}, body: Buffer.alloc(0), ...response };
+          },
           close: async () => {
             this.log.push(`detach ${bundleId}`);
             this.callbacks = undefined;
@@ -112,8 +126,8 @@ class FakeDevice {
     return this.answers[id];
   }
 
-  loseInterception(message: string): void {
-    this.callbacks!.onSessionLost(new Error(message));
+  loseInterception(cause: string | Error): void {
+    this.callbacks!.onSessionLost(typeof cause === 'string' ? new Error(cause) : cause);
     this.callbacks = undefined;
   }
 }
@@ -178,6 +192,60 @@ test.describe('which route handles a request', () => {
     expect(fake.isIntercepting).toBe(true);
     expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
     await expect.poll(() => fake.isIntercepting).toBe(false);
+  });
+
+  /** Matches the pathname, like `new URLPattern({ pathname })`. Not an instance of a global class. */
+  function polyfilledPattern(pathname: string) {
+    const exec = (url: string) => (new URL(url).pathname === pathname ? {} : null);
+    return { protocol: '*', hostname: '*', pathname, exec, test: (url: string) => exec(url) !== null };
+  }
+
+  for (const hasGlobal of [true, false]) {
+    test(`a URLPattern of a polyfill matches, and unroute() takes it, ${hasGlobal ? 'with' : 'without'} the global class`, async () => {
+      const original = Object.getOwnPropertyDescriptor(globalThis, 'URLPattern');
+      if (hasGlobal) {
+        Object.defineProperty(globalThis, 'URLPattern', { value: class {}, configurable: true });
+      } else {
+        delete (globalThis as { URLPattern?: unknown }).URLPattern;
+      }
+      try {
+        const fake = await launched();
+        const pattern = polyfilledPattern('/api/a.json');
+        await fake.device.route('**', answerWith('other'));
+        await fake.device.route(pattern, answerWith('pattern'));
+
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+        expect(bodyOf(await fake.fetch(URL_B))).toBe('other');
+        expect(bodyOf(await fake.fetch('not a url'))).toBe('other');
+        await fake.device.unroute(polyfilledPattern('/api/a.json'));
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+        await fake.device.unroute(pattern);
+        expect(bodyOf(await fake.fetch(URL_A))).toBe('other');
+      } finally {
+        delete (globalThis as { URLPattern?: unknown }).URLPattern;
+        if (original) {
+          Object.defineProperty(globalThis, 'URLPattern', original);
+        }
+      }
+    });
+  }
+
+  test('the URLPattern of Node.js matches', async () => {
+    const { URLPattern } = globalThis as { URLPattern?: new (init: { pathname: string }) => ReturnType<typeof polyfilledPattern> };
+    test.skip(!URLPattern, 'this Node.js has no URLPattern');
+    const fake = await launched();
+    await fake.device.route('**', answerWith('other'));
+    await fake.device.route(new URLPattern!({ pathname: '/api/:name.json' }), answerWith('pattern'));
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('pattern');
+    expect(bodyOf(await fake.fetch('https://example.com/a.json'))).toBe('other');
+  });
+
+  test('anything else is refused', async () => {
+    const fake = await launched();
+    for (const url of [new URL(URL_A), null, 5]) {
+      await expect(fake.device.route(url as never, answerWith(''))).rejects.toThrow('url parameter should be string, RegExp, URLPattern or function');
+    }
   });
 
   test('a malformed glob is refused', async () => {
@@ -264,6 +332,507 @@ test.describe('fulfill()', () => {
   });
 });
 
+test.describe('fetch()', () => {
+  const COUPON = { name: 'MARVIN', centsOff: 2000 };
+
+  /** What the app gets from a handler, when the server responds with `server` to its fetches. */
+  async function answerOf(server: Partial<Fetched>, handler: (route: Route) => unknown, request?: Partial<PausedRequest>) {
+    const fake = await launched();
+    fake.server = async () => server;
+    await fake.device.route('**', handler);
+    const answer = await fake.fetch(URL_A, request);
+    return { fake, answer };
+  }
+
+  /** The response of the server, as the handler sees it. */
+  async function responseFor(server: Partial<Fetched>): Promise<APIResponse> {
+    let response!: APIResponse;
+    await answerOf(server, async (route) => {
+      response = await route.fetch();
+      await route.fulfill();
+    });
+    return response;
+  }
+
+  test('returns the real response, which fulfill() can change', async () => {
+    const { answer, fake } = await answerOf({
+      status: 203, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': '35', ETag: '"1"' }, body: Buffer.from(JSON.stringify(COUPON)),
+    }, async (route) => {
+      const response = await route.fetch();
+      const coupon = await response.json();
+      await route.fulfill({ response, json: { ...coupon, centsOff: 0 } });
+    });
+
+    expect(fake.fetches).toEqual([{}]);
+    const body = Buffer.from('{"name":"MARVIN","centsOff":0}');
+    expect(answer).toEqual(['fulfill', {
+      status: 203, headers: { 'content-type': 'application/json', 'content-length': String(body.length), etag: '"1"' }, body,
+    }]);
+  });
+
+  test('has overrides like continue(), on top of those of fallback(), which stay out of request()', async () => {
+    const fake = await launched();
+    let request: unknown;
+    await fake.device.route('**', async (route) => {
+      await route.fetch({ url: URL_B, headers: { ...route.request().headers(), 'X-Two': '2' }, postData: { n: 1 } });
+      request = [route.request().url(), route.request().method(), route.request().headers(), route.request().postData()];
+      await route.fetch();
+      await route.continue();
+    });
+    await fake.device.route('**', (route) => route.fallback({ method: 'POST', headers: { ...route.request().headers(), 'X-One': '1' } }));
+
+    const answer = await fake.fetch(URL_A, { headers: { Accept: '*/*' } });
+
+    const ofFallback = { method: 'POST', headers: { 'x-one': '1' } };
+    expect(fake.fetches).toEqual([
+      { url: URL_B, method: 'POST', headers: { 'content-type': 'application/json', 'x-one': '1', 'x-two': '2' }, body: Buffer.from('{"n":1}') },
+      ofFallback,
+    ]);
+    expect(request).toEqual([URL_A, 'POST', { accept: '*/*', 'x-one': '1' }, null]);
+    expect(answer).toEqual(['continue', ofFallback]);
+  });
+
+  test('sends every postData but undefined, with a content type', async () => {
+    const json = { 'content-type': 'application/json' };
+    const binary = { 'content-type': 'application/octet-stream' };
+    const cases: Array<[postData: unknown, headers: Record<string, string>, sent: object]> = [
+      [undefined, {}, {}],
+      [false, {}, { headers: json, body: Buffer.from('false') }],
+      [0, {}, { headers: json, body: Buffer.from('0') }],
+      [null, {}, { headers: json, body: Buffer.from('null') }],
+      [{ a: 1 }, {}, { headers: json, body: Buffer.from('{"a":1}') }],
+      [{ a: 1 }, { 'Content-Type': 'application/x-other' }, { body: Buffer.from('{"a":1}') }],
+      ['', {}, { headers: binary, body: Buffer.alloc(0) }],
+      [Buffer.from('b'), {}, { headers: binary, body: Buffer.from('b') }],
+      ['text', { 'Content-Type': 'application/json; charset=utf-8' }, { body: Buffer.from('"text"') }],
+      ['[1]', { 'Content-Type': 'application/json' }, { body: Buffer.from('[1]') }],
+    ];
+    for (const [postData, headers, sent] of cases) {
+      const { fake } = await answerOf({}, async (route) => {
+        await route.fetch({ postData });
+        await route.fulfill();
+      }, { method: 'POST', headers });
+      expect(fake.fetches, `postData ${JSON.stringify(postData)}`).toEqual([sent]);
+    }
+  });
+
+  test('refuses a postData that has no JSON form, before it sends anything', async () => {
+    for (const postData of [() => 1, Symbol('s'), { toJSON: () => undefined }]) {
+      let message = '';
+      const { fake } = await answerOf({}, async (route) => {
+        await route.fetch({ postData }).catch((error: Error) => { message = error.message; });
+        await route.fulfill();
+      }, { method: 'POST', body: Buffer.from('original') });
+      expect(message).toBe('route.fetch(): postData can be a string, a Buffer or a value with a JSON form');
+      expect(fake.fetches).toEqual([]);
+    }
+  });
+
+  test('without a header the request had is refused', async () => {
+    let message = '';
+    const { fake } = await answerOf({}, async (route) => {
+      await route.fetch({ headers: {} }).catch((error: Error) => { message = error.message; });
+      await route.fulfill();
+    }, { headers: { Accept: '*/*' } });
+
+    expect(message).toContain('Removing request headers is not supported: accept');
+    expect(fake.fetches).toEqual([]);
+  });
+
+  test('rejects after its timeout, and the handler can still answer', async () => {
+    const fake = await launched();
+    let respond!: (response: Partial<Fetched>) => void;
+    fake.server = () => new Promise((resolve) => { respond = resolve; });
+    let message = '';
+    await fake.device.route('**', async (route) => {
+      await route.fetch({ timeout: 20 }).catch((error: Error) => { message = error.message; });
+      respond({ body: Buffer.from('late') });
+      await route.fulfill({ body: 'instead' });
+    });
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('instead');
+    expect(message).toBe(`route.fetch(): Timeout 20ms exceeded while waiting for the response to GET ${URL_A}`);
+    // so that the driver does not send it anymore
+    expect(fake.signals[0]?.aborted).toBe(true);
+  });
+
+  for (const timeout of [0, Infinity]) {
+    test(`waits without a limit with timeout ${timeout}`, async () => {
+      const fake = await launched();
+      fake.server = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        return { body: Buffer.from('slow') };
+      };
+      await fake.device.route('**', async (route) => {
+        const response = await route.fetch({ timeout });
+        await route.fulfill({ response });
+      });
+
+      expect(bodyOf(await fake.fetch(URL_A))).toBe('slow');
+    });
+  }
+
+  test('an error the handler does not catch fails the test and the request', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    fake.server = async () => { throw new Error('connection refused'); };
+    await fake.device.route('**', async (route) => { await route.fetch(); });
+
+    expect(await fake.fetch(URL_A)).toEqual(['abort', 'failed']);
+    expect(failures.map((error) => error.message)).toEqual(['connection refused']);
+  });
+
+  test('a lost session is reported once', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    const loss = new Error('network session failed');
+    let lose!: (error: Error) => void;
+    fake.server = () => new Promise((_, reject) => { lose = reject; });
+    await fake.device.route('**', async (route) => { await route.fetch(); });
+    fake.request(URL_A);
+    await expect.poll(() => fake.fetches.length).toBe(1);
+
+    fake.loseInterception(loss);
+    lose(loss);
+    await fake.device.disconnect();
+
+    expect(failures.map((error) => error.message)).toEqual([expect.stringMatching(/was lost.*network session failed/)]);
+  });
+
+  test.describe('of a request the app cancels', () => {
+    async function failuresOf(handler: (route: Route) => unknown): Promise<string[]> {
+      const failures = recordFailures();
+      const fake = await launched();
+      fake.server = async () => { throw new RequestCanceledError('cancelled'); };
+      await fake.device.route('**', handler);
+      await fake.fetch(URL_A);
+      await fake.device.disconnect();
+      return failures.map((error) => error.message);
+    }
+
+    test('does not fail the test', async () => {
+      expect(await failuresOf(async (route) => { await route.fetch(); })).toEqual([]);
+      expect(await failuresOf(async (route) => {
+        await route.fetch().catch(() => {});
+        await route.fetch();
+      })).toEqual([]);
+      expect(await failuresOf(async (route) => { await Promise.all([route.fetch(), route.fetch()]); })).toEqual([]);
+    });
+
+    test('rejects in the handler, whose other errors still fail the test', async () => {
+      expect(await failuresOf(async (route) => {
+        await route.fetch().catch((error: Error) => { throw new Error(`boom: ${error.message}`, { cause: error }); });
+      })).toEqual(['boom: cancelled']);
+      expect(await failuresOf(async (route) => {
+        await route.fetch().catch(() => {});
+        throw new Error('later');
+      })).toEqual(['later']);
+      expect(await failuresOf(() => { throw new RequestCanceledError('not from fetch()'); })).toEqual(['not from fetch()']);
+    });
+
+    const stops: Record<string, (device: Device) => Promise<void>> = {
+      'launchApp()': (device) => device.launchApp(APP),
+      'terminateApp()': (device) => device.terminateApp(APP),
+      'clearAppData()': (device) => device.clearAppData(APP),
+      'uninstallApp()': (device) => device.uninstallApp(APP),
+    };
+    for (const [name, stop] of Object.entries(stops)) {
+      test(`by ${name} does not fail the test, also when it is fetched after that`, async () => {
+        const failures = recordFailures();
+        const fake = await launched();
+        fake.server = () => new Promise(() => {});
+        const errors: unknown[] = [];
+        let goOn!: () => void;
+        await fake.device.route('**/a.json', async (route) => {
+          await route.fetch({ timeout: 0 }).catch((error) => { errors.push(error); throw error; });
+        });
+        await fake.device.route('**/b.json', async (route) => {
+          await new Promise<void>((resolve) => { goOn = resolve; });
+          await route.fetch().catch((error) => { errors.push(error); throw error; });
+        });
+        fake.request(URL_A);
+        fake.request(URL_B);
+        await expect.poll(() => fake.fetches.length).toBe(1);
+
+        await stop(fake.device);
+        goOn();
+        await expect.poll(() => errors.length).toBe(2);
+        await fake.device.disconnect();
+
+        expect(errors).toEqual([expect.any(RequestCanceledError), expect.any(RequestCanceledError)]);
+        expect(fake.fetches).toHaveLength(1);
+        expect(failures).toEqual([]);
+      });
+    }
+  });
+
+  test('that the handler does not wait for causes no unhandled rejection', async () => {
+    const unhandled: unknown[] = [];
+    const record = (error: unknown): void => { unhandled.push(error); };
+    process.on('unhandledRejection', record);
+    try {
+      const fake = await launched();
+      fake.server = async () => { throw new Error('connection refused'); };
+      await fake.device.route('**', async (route) => {
+        void route.fetch();
+        await route.fulfill({ body: 'mock' });
+      });
+      expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
+  for (const behavior of ['default', 'ignoreErrors'] as const) {
+    test(`that is still running when the test ends aborts the request, and ${behavior === 'default' ? 'fails the test' : 'can be ignored'}`, async () => {
+      const failures = recordFailures();
+      const calls: string[] = [];
+      let endPoll!: (error: Error) => void;
+      const events = [{ type: 'paused', requestId: 'r1', url: URL_A, method: 'POST' }];
+      const call: MobilecliRpcCall = async <T>(method: string): Promise<T> => {
+        calls.push(method);
+        if (method === 'device.network.enable') {
+          return { sessionId: 's1' } as T;
+        }
+        if (method === 'device.network.disable') {
+          endPoll(new Error('ended'));
+        }
+        if (method !== 'device.network.poll') {
+          return { status: 'ok' } as T;
+        }
+        if (events.length === 0) {
+          await new Promise((_, reject) => { endPoll = reject; });
+        }
+        return { events: events.splice(0), cursor: 1 } as T;
+      };
+      const fake = new FakeDevice();
+      fake.driver.networkBridge = mobilecliNetworkBridge(call);
+      await fake.device.launchApp(APP);
+      await fake.device.route('**', async (route) => { await route.fetch({ timeout: 0 }); });
+      await expect.poll(() => calls).toContain('device.network.fetch');
+
+      await fake.device.unrouteAll({ behavior });
+      await fake.device.disconnect();
+
+      expect(calls.slice(-2)).toEqual(['device.network.abort', 'device.network.disable']);
+      const messages = failures.map((error) => error.message);
+      expect(messages).toEqual(behavior === 'default' ? [expect.stringMatching(/test ended.*unrouteAll\({ behavior: 'ignoreErrors' }\)/)] : []);
+    });
+  }
+
+  test('after the answer throws', async () => {
+    let message = '';
+    const { fake } = await answerOf({}, async (route) => {
+      await route.fulfill();
+      await route.fetch().catch((error: Error) => { message = error.message; });
+    });
+
+    await expect.poll(() => message).toContain('Route is already handled!');
+    expect(fake.fetches).toEqual([]);
+  });
+
+  test('a request that was fetched is not sent again when errors are ignored', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', async (route) => {
+      await route.fetch();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw new Error('boom');
+    });
+    const id = fake.request(URL_A);
+    await expect.poll(() => fake.fetches.length).toBe(1);
+
+    await fake.device.unrouteAll({ behavior: 'ignoreErrors' });
+
+    await expect.poll(() => fake.answers[id]).toEqual(['abort', 'failed']);
+    expect(failures).toEqual([]);
+  });
+
+  test.describe('APIResponse', () => {
+    test('has the url, status, headers and body', async () => {
+      const response = await responseFor({ status: 404, statusText: 'Not Found', headers: { 'X-One': '1', 'Set-Cookie': 'a=1; Expires=Wed, 01 Jan\nb=2' }, body: Buffer.from('nö') });
+
+      expect([response.url(), response.status(), response.statusText(), response.ok()]).toEqual(['https://example.com/final', 404, 'Not Found', false]);
+      expect(response.headers()).toEqual({ 'x-one': '1', 'set-cookie': 'a=1; Expires=Wed, 01 Jan\nb=2' });
+      expect(await response.text()).toBe('nö');
+      const body = await response.body();
+      body.fill(0);
+      expect(await response.text()).toBe('nö');
+    });
+
+    test('ok() is true for 200 to 299', async () => {
+      const oks: boolean[] = [];
+      for (const status of [199, 200, 299, 300]) {
+        const response = await responseFor({ status });
+        oks.push(response.ok());
+      }
+      expect(oks).toEqual([false, true, true, false]);
+    });
+
+    const compressions: Record<string, (body: Buffer) => Buffer> = {
+      gzip: gzipSync,
+      'X-GZIP': gzipSync,
+      br: brotliCompressSync,
+      deflate: deflateSync,
+      'deflate, gzip': (body) => gzipSync(deflateRawSync(body)),
+    };
+    for (const [encoding, compress] of Object.entries(compressions)) {
+      test(`decompresses ${encoding}, and passes it on without its encoding`, async () => {
+        const body = compress(Buffer.from(JSON.stringify(COUPON)));
+        let seen: unknown;
+        const { answer } = await answerOf({ headers: { 'Content-Encoding': encoding, 'Content-Length': String(body.length), a: 'b' }, body }, async (route) => {
+          const response = await route.fetch();
+          seen = [await response.json(), response.headers()];
+          await route.fulfill({ response, headers: { ...response.headers(), 'content-encoding': encoding } });
+        });
+
+        expect(seen).toEqual([COUPON, { a: 'b' }]);
+        const text = JSON.stringify(COUPON);
+        expect(answer).toEqual(['fulfill', { status: 200, headers: { a: 'b', 'content-length': String(text.length) }, body: Buffer.from(text) }]);
+      });
+    }
+
+    // valid raw deflate: a stored block and an empty last one. The first passes for a zlib header
+    for (const [start, length] of [['081d00e2ff', 29], ['881c00e3ff', 28]] as const) {
+      test(`decompresses deflate without a zlib header that starts with ${start}`, async () => {
+        const text = 'x'.repeat(length);
+        const body = Buffer.concat([Buffer.from(start, 'hex'), Buffer.from(text), Buffer.from('010000ffff', 'hex')]);
+        const response = await responseFor({ headers: { 'content-encoding': 'deflate' }, body });
+
+        expect(await response.text()).toBe(text);
+      });
+    }
+
+    test('decompresses deflate without a zlib header that starts like one, up to the same limit', async () => {
+      // a stored block with a padding bit set, and an empty last one
+      const block = (text: string) => Buffer.concat([Buffer.from([0x08, text.length, 0, ~text.length & 0xff, 0xff]), Buffer.from(text)]);
+      const lastBlock = Buffer.from([1, 0, 0, 0xff, 0xff]);
+      const fits = await responseFor({ headers: { 'content-encoding': 'deflate' }, body: Buffer.concat([block('hello'), lastBlock]) });
+      const tooLarge = await responseFor({
+        headers: { 'content-encoding': 'deflate' }, body: Buffer.concat([block('hello'), deflateRawSync(Buffer.alloc(4 * 1024 * 1024))]),
+      });
+
+      expect(await fits.text()).toBe('hello');
+      await expect(tooLarge.body()).rejects.toThrow('it is larger than 4194304 bytes');
+    });
+
+    test('refuses a body over 4 MB once decompressed, only when it is read', async () => {
+      const limit = 4 * 1024 * 1024;
+      const fits = await responseFor({ headers: { 'content-encoding': 'gzip' }, body: gzipSync(Buffer.alloc(limit)) });
+      const tooLarge = await responseFor({ headers: { 'content-encoding': 'gzip' }, body: gzipSync(Buffer.alloc(limit + 1)) });
+
+      expect((await fits.body()).length).toBe(limit);
+      expect(tooLarge.status()).toBe(200);
+      await expect(tooLarge.body()).rejects.toThrow('The gzip body of https://example.com/final could not be decompressed: it is larger than 4194304 bytes');
+    });
+
+    test('says why a body could not be decompressed, and takes an empty one', async () => {
+      const broken = await responseFor({ headers: { 'content-encoding': 'gzip' }, body: Buffer.from('plain') });
+      await expect(broken.text()).rejects.toThrow('could not be decompressed: incorrect header check');
+      const empty = await responseFor({ headers: { 'content-encoding': 'gzip' } });
+      expect(await empty.text()).toBe('');
+    });
+
+    test('json() shows what is not JSON', async () => {
+      const page = await responseFor({ status: 502, body: Buffer.from(`<html>${'x'.repeat(200)}`) });
+      await expect(page.json()).rejects.toThrow(`The response of https://example.com/final with status 502 is not JSON: <html>${'x'.repeat(94)}…`);
+      const empty = await responseFor({ status: 204 });
+      await expect(empty.json()).rejects.toThrow('with status 204 is not JSON: its body is empty');
+    });
+  });
+
+  test.describe('fulfill({ response })', () => {
+    const SERVER = { status: 201, headers: { 'Content-Type': 'text/plain', 'Content-Length': '99', 'Set-Cookie': 'a=1\nb=2' }, body: Buffer.from('real') };
+    const headers = { 'content-type': 'text/plain', 'content-length': '4', 'set-cookie': 'a=1\nb=2' };
+
+    async function answerWithResponse(options: Parameters<Route['fulfill']>[0], server: Partial<Fetched> = SERVER): Promise<unknown> {
+      const { answer } = await answerOf(server, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, ...options });
+      });
+      return answer[1];
+    }
+
+    test('passes the response on, with the right length', async () => {
+      expect(await answerWithResponse({})).toEqual({ status: 201, headers, body: Buffer.from('real') });
+    });
+
+    test('has options that replace one thing each', async ({}, testInfo) => {
+      const path = testInfo.outputPath('a.css');
+      await writeFile(path, 'file');
+
+      expect(await answerWithResponse({ status: 500 })).toEqual({ status: 500, headers, body: Buffer.from('real') });
+      expect(await answerWithResponse({ body: 'mocked' })).toEqual({ status: 201, headers: { ...headers, 'content-length': '6' }, body: Buffer.from('mocked') });
+      expect(await answerWithResponse({ json: null })).toEqual({ status: 201, headers: { ...headers, 'content-type': 'application/json' }, body: Buffer.from('null') });
+      expect(await answerWithResponse({ path })).toEqual({ status: 201, headers: { ...headers, 'content-type': 'text/css; charset=utf-8' }, body: Buffer.from('file') });
+      expect(await answerWithResponse({ contentType: 'a/b' })).toEqual({ status: 201, headers: { ...headers, 'content-type': 'a/b' }, body: Buffer.from('real') });
+      expect(await answerWithResponse({ headers: { 'X-One': '1' } })).toEqual({ status: 201, headers: { 'x-one': '1', 'content-length': '4' }, body: Buffer.from('real') });
+      expect(await answerWithResponse({ body: '' })).toEqual({ status: 201, headers: { 'content-type': 'text/plain', 'set-cookie': 'a=1\nb=2' }, body: Buffer.alloc(0) });
+    });
+
+    test('keeps an encoding it cannot decompress with the body it belongs to, and with no other', async () => {
+      const server = { headers: { 'Content-Encoding': 'zstd' }, body: Buffer.from('zzz') };
+      expect(await answerWithResponse({ headers: {} }, server)).toEqual({ status: 200, headers: { 'content-encoding': 'zstd', 'content-length': '3' }, body: Buffer.from('zzz') });
+      expect(await answerWithResponse({ body: 'plain' }, server)).toEqual({ status: 200, headers: { 'content-length': '5' }, body: Buffer.from('plain') });
+      expect(await answerWithResponse({ json: 1, headers: { 'content-encoding': 'zstd' } }, server))
+        .toEqual({ status: 200, headers: { 'content-length': '1', 'content-type': 'application/json' }, body: Buffer.from('1') });
+    });
+
+    test('has no transfer-encoding, because the body is sent in one piece', async () => {
+      const server = { headers: { 'Transfer-Encoding': 'chunked' }, body: Buffer.from('real') };
+      expect(await answerWithResponse({}, server)).toEqual({ status: 200, headers: { 'content-length': '4' }, body: Buffer.from('real') });
+      expect(await answerWithResponse({ headers: { 'Transfer-Encoding': 'chunked' }, json: 1 }, server))
+        .toEqual({ status: 200, headers: { 'content-length': '1', 'content-type': 'application/json' }, body: Buffer.from('1') });
+    });
+
+    test('has no body for HEAD, 204 and 304, and keeps the length for HEAD and 304', async () => {
+      const empty = { headers: { 'Content-Length': '99', 'Content-Encoding': 'gzip' }, body: Buffer.alloc(0) };
+      const { answer } = await answerOf(empty, async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response });
+      }, { method: 'HEAD' });
+
+      expect(answer[1]).toEqual({ status: 200, headers: { 'content-length': '99', 'content-encoding': 'gzip' } });
+      expect(await answerWithResponse({}, { ...empty, status: 304 })).toEqual({ status: 304, headers: { 'content-length': '99', 'content-encoding': 'gzip' } });
+      expect(await answerWithResponse({ status: 304 })).toEqual({ status: 304, headers });
+      expect(await answerWithResponse({ status: 204 })).toEqual({ status: 204, headers: { 'content-type': 'text/plain', 'set-cookie': 'a=1\nb=2' } });
+      // an empty body that the test gives is really empty
+      expect(await answerWithResponse({ status: 304, body: '' })).toEqual({ status: 304, headers: { ...headers, 'content-length': '0' } });
+      const mocked = await answerOf({}, (route) => route.fulfill({ json: [1] }), { method: 'HEAD' });
+      expect(mocked.answer[1]).toEqual({ status: 200, headers: { 'content-type': 'application/json', 'content-length': '3' } });
+    });
+
+    test('an empty body for GET has no length and encoding of another one', async () => {
+      const server = { headers: { 'Content-Length': '99', 'Content-Encoding': 'gzip' }, body: Buffer.alloc(0) };
+      expect(await answerWithResponse({}, server)).toEqual({ status: 200, headers: {}, body: Buffer.alloc(0) });
+      expect(await answerWithResponse({ headers: { 'content-encoding': 'gzip' }, body: 'text' }, server)).toEqual({ status: 200, headers: { 'content-length': '4' }, body: Buffer.from('text') });
+    });
+
+    test('takes the response of another request, also after its app was stopped', async () => {
+      const fake = await launched();
+      fake.server = async () => SERVER;
+      let response: APIResponse | undefined;
+      await fake.device.route('**', async (route) => {
+        response ??= await route.fetch();
+        await route.fulfill({ response });
+      });
+      const first = await fake.fetch(URL_A);
+      await fake.device.launchApp(APP);
+
+      expect(await fake.fetch(URL_B)).toEqual(first);
+      expect(fake.fetches).toHaveLength(1);
+    });
+  });
+
+  test('fulfill() without a response corrects a wrong length, and keeps the encoding of a compressed body', async () => {
+    const body = gzipSync('hello');
+    const { answer } = await answerOf({}, (route) => route.fulfill({ body, headers: { 'content-length': '5', 'content-encoding': 'gzip' } }));
+    expect(answer).toEqual(['fulfill', { status: 200, headers: { 'content-length': String(body.length), 'content-encoding': 'gzip' }, body }]);
+  });
+});
+
 test.describe('continue() and abort()', () => {
   test('continue() sends only the headers that changed', async () => {
     const fake = await launched();
@@ -279,6 +848,16 @@ test.describe('continue() and abort()', () => {
 
     expect(await fake.fetch(URL_A, { method: 'POST', headers: { 'Content-Length': '2' }, body: Buffer.from('hi') }))
       .toEqual(['continue', { headers: { 'content-length': '5' }, body: Buffer.from('hello') }]);
+  });
+
+  test('continue() ignores falsy postData and sets no content type, as in Playwright', async () => {
+    const fake = await launched();
+    await fake.device.route('**', (route) => route.continue({ postData: { a: 1 } }));
+    await fake.device.route('**', (route) => route.fallback({ postData: false }));
+    expect(await fake.fetch(URL_A, { method: 'POST' })).toEqual(['continue', { body: Buffer.from('{"a":1}') }]);
+    await fake.device.unrouteAll();
+    await fake.device.route('**', (route) => route.continue({ postData: null }));
+    expect(await fake.fetch(URL_A, { method: 'POST' })).toEqual(['continue', {}]);
   });
 
   test('continue() without a header the request had fails the test and the request', async () => {

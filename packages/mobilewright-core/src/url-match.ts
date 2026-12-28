@@ -1,5 +1,24 @@
 // Playwright's URL glob rules (packages/isomorphic/urlMatch.ts), without a baseURL.
 
+/**
+ * The parts of the standard URLPattern class that are used here. Node.js has it since version 24, and its types
+ * may lack it, so this also describes the class of a polyfill.
+ */
+export interface UrlPatternLike {
+  readonly protocol: string;
+  readonly hostname: string;
+  readonly pathname: string;
+  test(url: string): boolean;
+  exec(url: string): unknown;
+}
+
+/** Not `instanceof URLPattern`, which would not recognize a polyfill that is not global. */
+export function isURLPattern(value: unknown): value is UrlPatternLike {
+  const pattern = value as Partial<UrlPatternLike> | null;
+  return typeof pattern === 'object' && pattern !== null
+    && typeof pattern.test === 'function' && typeof pattern.exec === 'function' && typeof pattern.pathname === 'string';
+}
+
 const REGEX_CHARS = new Set(['$', '^', '+', '.', '*', '(', ')', '|', '\\', '?', '{', '}', '[', ']']);
 const OPAQUE_SCHEMES = ['about:', 'data:', 'chrome:', 'edge:', 'file:'];
 

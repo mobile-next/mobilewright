@@ -28,15 +28,18 @@ Your app has to be a debug build that makes its requests with `URLSession` (iOS)
 
 ## Choosing requests
 
-The first argument is a glob, a regular expression, or a function that gets the URL:
+The first argument is a glob, a regular expression, a [`URLPattern`](https://developer.mozilla.org/en-US/docs/Web/API/URL_Pattern_API), or a function that gets the URL:
 
 ```typescript
 await device.route('**/api/orders', handler);
 await device.route(/\/api\/v\d+\/orders$/, handler);
+await device.route(new URLPattern({ pathname: '/api/orders/:id' }), handler);
 await device.route((url) => url.searchParams.get('page') === '2', handler);
 ```
 
 A glob has to match the whole URL, including the query string. `*` matches anything but a slash, `**` matches slashes too, and `{png,jpg}` matches either.
+
+Node.js has `URLPattern` since version 24. On Node.js 22 use a polyfill, such as `urlpattern-polyfill`.
 
 When several routes match, the newest one handles the request. A request that no route matches goes to the real server.
 
@@ -56,6 +59,50 @@ await route.fulfill({ path: 'fixtures/menu.json' });
 ```
 
 `headers` and `contentType` can be set too. With `path`, the content type comes from the file's extension.
+
+## Change a real response
+
+`route.fetch()` gets the real response without giving it to the app. Change it, and pass it on with `fulfill()`:
+
+```typescript
+await device.route('**/coupons/MARVIN.json', async (route) => {
+  const response = await route.fetch();
+  const coupon = await response.json();
+  await route.fulfill({ response, json: { ...coupon, percentOff: 100 } });
+});
+```
+
+With `response`, the app gets the status, headers and body of the real response. `status`, `body`, `json`, `path` and `contentType` each replace one thing. `headers` replaces all headers, so start from the real ones: `{ ...response.headers(), 'x-feature': 'on' }`. The `content-length` is always calculated for you, and responses to `HEAD` requests and with status 204 or 304 are sent without a body.
+
+The response has `url()`, `status()`, `statusText()`, `ok()`, `headers()`, `body()`, `text()` and `json()`. A body that arrives compressed with gzip, deflate or br is decompressed.
+
+`fetch()` takes the same changes to the request as [`continue()`](#change-a-request), and a `timeout`. The default is 30 seconds, and `0` waits without a limit. Its `postData` differs from `continue()` as in Playwright: `false`, `0` and `null` are sent as JSON too, and a missing `content-type` is set.
+
+After an error or a timeout the handler can still answer:
+
+```typescript
+await device.route('**/menu.json', async (route) => {
+  try {
+    const response = await route.fetch({ timeout: 5_000 });
+    await route.fulfill({ response });
+  } catch {
+    await route.fulfill({ path: 'fixtures/menu.json' });
+  }
+});
+```
+
+An error that the handler does not catch fails the test, and the app gets a network error. There is one exception: when the app cancels the request, for example because the user typed another letter into a search field, `fetch()` throws, but that error alone does not fail the test. The same goes for a request that ends because the test launches or stops the app, such as with `device.terminateApp()`.
+
+Some things to know:
+
+- The app itself sends the request, not the computer that runs the test as in Playwright. So it works for servers that only the device can reach.
+- The app's own timeout goes on while a handler works. If the app gives up first, that counts as cancelling the request, and an answer after a slow `fetch()` does nothing.
+- One request can be fetched several times, one after the other. Fetch it before you answer it: after that `fetch()` throws.
+- A `fetch()` that timed out is not sent anymore if the app has not started it yet. Otherwise it goes on in the app, and `fetch()` throws until it has ended.
+- `continue()` after `fetch()` sends the request to the server again.
+- Several response headers with the same name become one value. `set-cookie` values are separated by line breaks, except on iOS, which joins them with commas.
+- `ETag` and similar headers stay as they are when you change the body.
+- A `fetch()` that is still running when the test ends fails it. To prevent that, end the test with `await device.unrouteAll({ behavior: 'ignoreErrors' })`.
 
 ## Simulate a network error
 
@@ -164,9 +211,9 @@ The test also fails when interception stops by itself, for example because the a
 - Only debug builds: an iOS build with the `get-task-allow` entitlement, or an Android build with `android:debuggable="true"`.
 - Only `URLSession` data tasks on iOS and OkHttp on Android. Requests from [web views](./webviews.md), Flutter, WebSockets, `HttpURLConnection`, and `URLSession` upload and download tasks go through untouched.
 - On iOS, while there is any route, all requests that continue to the server are sent by Mobilewright's own session, even when no route matches. This skips the app's certificate pinning, private cookies and custom authentication, so a request that the app should reject can succeed. Do not use routes in tests of those features.
-- Answer within 60 seconds. After that the request goes to the real server.
+- Answer within 60 seconds. After that the request goes to the real server. The time starts again when a `route.fetch()` ends, and after a `fetch()` the request fails with a network error instead, so that it is not sent twice.
 - When more than 256 requests are waiting at once, the ones after that go to the real server.
-- A body in `fulfill()` or `continue()` can have up to 512 KB. A larger one throws.
+- A body in `fulfill()`, `continue()` or `fetch()`, and a response that `fetch()` returns, can have up to 4 MB. A larger one throws.
 - Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
 - While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
-- HAR files, `waitForRequest()`, `waitForResponse()`, `route.fetch()`, `route.fulfill({ response })` and `URLPattern` are not supported.
+- HAR files, `waitForRequest()`, `waitForResponse()`, and the `maxRedirects`, `maxRetries` and `signal` options of `route.fetch()` are not supported.
