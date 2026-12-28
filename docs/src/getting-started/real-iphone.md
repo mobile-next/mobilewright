@@ -30,9 +30,9 @@ You need these items:
    ```
 
    ```
-   ID                                        Name                      Platform  Type       State
-   ────────────────────────────────────────────────────────────────────────────────────────────────
-   00008101-000A1B2C3D4E5F60                 iPhone                    ios       real       online
+   ID                                      Name                     Platform  Type        State
+   -------------------------------------------------------------------------------------------------
+   00008101-000A1B2C3D4E5F60               iPhone                   ios       real        online
    ```
 
 Copy the ID of the iPhone. The next steps call it `<device-id>`.
