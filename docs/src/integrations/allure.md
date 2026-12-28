@@ -13,7 +13,7 @@ Mobilewright is built on the Playwright test runner, so the standard [`allure-pl
 
 ![Allure overview of a Mobilewright run against the Milliways sample app](./allure-overview.png)
 
-This guide runs a small suite against the [Milliways](https://github.com/mobile-next/milliways-ios) sample app on an iOS simulator, generates the report locally, and then shows how to produce and publish the same report from CI.
+This guide runs a small suite against the [Milliways](https://github.com/mobile-next/Milliways) sample app on an iOS simulator, generates the report locally, and then shows how to produce and publish the same report from CI.
 
 ## Setup
 
@@ -118,7 +118,7 @@ The last test fails on purpose: Milliways does not accept the `WELCOME` coupon, 
 
 ### 4. Run the tests
 
-Boot a simulator, install Milliways on it (download `Milliways-simulator.zip` from the [latest release](https://github.com/mobile-next/milliways-ios/releases/latest), unzip it, and run `xcrun simctl install booted Milliways.app`), then run the suite as usual:
+Boot a simulator, install Milliways on it (download `Milliways-simulator.zip` from the [latest release](https://github.com/mobile-next/Milliways/releases/latest), unzip it, and run `xcrun simctl install booted Milliways.app`), then run the suite as usual:
 
 ```bash
 npx mobilewright test
@@ -206,7 +206,7 @@ jobs:
       - name: Install the app on the simulator
         run: |
           curl -sL -o Milliways-simulator.zip \
-            https://github.com/mobile-next/milliways-ios/releases/latest/download/Milliways-simulator.zip
+            https://github.com/mobile-next/Milliways/releases/latest/download/Milliways-simulator.zip
           unzip -q Milliways-simulator.zip
           xcrun simctl boot "iPhone 16 Pro"
           xcrun simctl install booted Milliways.app

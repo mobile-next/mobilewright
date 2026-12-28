@@ -44,8 +44,8 @@ the repository.
 
 ### 3. Set the driver
 
-This example runs the [Sauce Labs demo app](https://github.com/saucelabs/my-demo-app-android) on
-a Pixel and an iPhone:
+This example runs an app on a Pixel and an iPhone. Replace the bundle IDs and the app URLs with
+your own:
 
 ```ts
 // mobilewright.config.ts
@@ -64,8 +64,8 @@ export default defineConfig({
         platform: 'android',
         deviceName: /Google_Pixel(?!.*Fold)/, // no foldables: apps can open on the hidden screen
         osVersion: '>=13',
-        bundleId: 'com.saucelabs.mydemoapp.android',
-        installApps: 'https://github.com/saucelabs/my-demo-app-android/releases/download/2.3.0/mda-2.3.0-27.apk',
+        bundleId: 'com.example.myapp',
+        installApps: 'https://example.com/builds/myapp.apk',
       },
     },
     {
@@ -74,8 +74,8 @@ export default defineConfig({
         platform: 'ios',
         deviceName: /iPhone/,
         osVersion: '>=16.6',
-        bundleId: 'com.saucelabs.mydemo.app.ios',
-        installApps: 'https://github.com/saucelabs/my-demo-app-ios/releases/download/2.3.0/SauceLabs-Demo-App.ipa',
+        bundleId: 'com.example.myapp',
+        installApps: 'https://example.com/builds/myapp.ipa',
       },
     },
   ],

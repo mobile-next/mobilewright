@@ -65,6 +65,20 @@ npm install --save-dev mobilewright @mobilewright/test
 npx mobilewright init
 ```
 
+### Try it without your own app
+
+If you have no app to test, use [Milliways](https://github.com/mobile-next/Milliways), the Mobilewright demo app for iOS and Android. Run `npm init mobilewright@latest`. When the scaffold asks for the bundle ID, enter `com.mobilenext.Milliways`. Then download the build for your platform into the project directory:
+
+```bash
+# iOS simulator
+curl -L -O https://github.com/mobile-next/Milliways/releases/latest/download/Milliways-simulator.zip
+
+# Android emulator or Android device
+curl -L -O https://github.com/mobile-next/Milliways/releases/latest/download/Milliways.apk
+```
+
+Set `installApps` in `mobilewright.config.ts` to the downloaded file. On iOS, also set `deviceType: 'simulator'`. In the generated test, change `getByText('Welcome')` to `getByText('Welcome to Milliways')`. Then run `npx mobilewright test`. [Try it without your own app](https://mobilewright.dev/docs/#try-it-without-your-own-app) in the docs has every step.
+
 ### Configure your app
 
 Edit the generated `mobilewright.config.ts` (or `mobilewright.config.js` if you chose JavaScript):

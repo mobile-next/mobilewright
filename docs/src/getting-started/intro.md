@@ -135,6 +135,63 @@ test('app launches and shows home screen', async ({ screen, device }) => {
 
 This test asserts on the text `Welcome`, which almost certainly is not on your app's first screen — change it to something your app actually shows before running it.
 
+## Try it without your own app
+
+If you have no app to test, use [Milliways](https://github.com/mobile-next/Milliways). Milliways is the Mobilewright demo app: a restaurant menu where you build an order. It runs on iOS and Android, and its bundle ID is `com.mobilenext.Milliways` on both platforms.
+
+1. Run `npm init mobilewright@latest`. When the scaffold asks for the bundle ID, enter `com.mobilenext.Milliways`.
+
+2. Download the build for your platform into the project directory.
+
+   For an iOS simulator:
+
+   ```bash
+   curl -L -O https://github.com/mobile-next/Milliways/releases/latest/download/Milliways-simulator.zip
+   ```
+
+   For an Android emulator or an Android device:
+
+   ```bash
+   curl -L -O https://github.com/mobile-next/Milliways/releases/latest/download/Milliways.apk
+   ```
+
+3. Set `installApps` in `mobilewright.config.ts`. Mobilewright then installs the app before the tests start. On iOS, also set `deviceType` to `'simulator'`, because the `.zip` build runs on simulators only:
+
+   ```typescript
+   import { defineConfig } from 'mobilewright';
+
+   export default defineConfig({
+     testDir: './tests',
+     platform: 'ios',
+     bundleId: 'com.mobilenext.Milliways',
+     deviceType: 'simulator',
+     installApps: './Milliways-simulator.zip',
+     reporter: [['html', { open: 'never' }]],
+   });
+   ```
+
+   On Android, set `installApps: './Milliways.apk'` and leave out `deviceType`.
+
+4. Change the text in `tests/example.spec.ts`. The generated test looks for the text `Welcome`, and `getByText()` matches the whole text of an element. The Milliways home screen says "Welcome to Milliways":
+
+   ```typescript
+   await expect(screen.getByText('Welcome to Milliways')).toBeVisible();
+   ```
+
+5. Boot a simulator or an emulator, or connect an Android device. Then run the test:
+
+   ```bash
+   npx mobilewright test
+   ```
+
+   The test passes, and the output ends with this line:
+
+   ```
+     1 passed (20.3s)
+   ```
+
+The [mobilewright-examples](https://github.com/mobile-next/mobilewright-examples) repository has more projects that are ready to run, for Milliways and for other apps.
+
 ## Choosing a device and installing your app
 
 Edit `bundleId` to your app's bundle identifier and `deviceName` to match the device you want. Add `installApps` to install a build before the test runs:
