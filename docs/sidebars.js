@@ -11,6 +11,7 @@ const sidebars = {
         'getting-started/running-tests',
         'getting-started/ci',
         'getting-started/windows',
+        'getting-started/real-iphone',
       ],
     },
     {
