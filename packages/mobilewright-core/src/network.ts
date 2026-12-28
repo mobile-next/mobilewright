@@ -362,6 +362,8 @@ export class Route {
       this.giveBack(finish, wasIdle);
       throw error;
     }
+    // an answer that failed before this is replaced by it
+    this.lastAnswer = undefined;
     finish(false);
   }
 
@@ -671,6 +673,15 @@ export class Network {
     await this.inTurn(() => this.turnOn());
   }
 
+  /** The app may be running all the same, so the routes apply to the app in front, or wait for the next launch. Never rejects. */
+  async launchFailed(bundleId: string): Promise<void> {
+    this.bundleId = undefined;
+    await this.inTurn(() => this.turnOn()).catch((error) => {
+      this.bundleId = null;
+      this.waitReason = `Launching ${bundleId} failed, and the app in front could not be intercepted: ${toError(error).message}`;
+    });
+  }
+
   /** Runs an action that stops the app, which would otherwise count as losing it. */
   async whileStopping(bundleId: string, action: () => Promise<void>): Promise<void> {
     if (bundleId !== this.bundleId) {
@@ -684,6 +695,7 @@ export class Network {
       await this.appLaunched(bundleId).catch((attachError) => {
         debug('%s is gone: %s', bundleId, attachError);
         this.bundleId = null;
+        this.waitReason = `${bundleId} could not be intercepted again after stopping it failed: ${toError(attachError).message}`;
       });
       throw error;
     }

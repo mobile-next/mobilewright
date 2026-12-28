@@ -1158,6 +1158,18 @@ test.describe('errors', () => {
     expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('ENOENT')]);
   });
 
+  test('fallback() after an answer that failed passes the request on', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith('next handler'));
+    await fake.device.route('**', async (route) => {
+      await route.fulfill({ path: '/no/such/file.json' }).catch(() => route.fallback());
+    });
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('next handler');
+    expect(failures).toEqual([]);
+  });
+
   test('a handler that throws after it answered fails only the test', async () => {
     const failures = recordFailures();
     const fake = await launched();
@@ -1376,6 +1388,60 @@ test.describe('app lifecycle', () => {
     await expect(fake.device.clearAppData(APP)).rejects.toThrow('not supported');
 
     expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+  });
+
+  test('interception that does not come back after stopping the app failed fails the test', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    fake.driver.clearAppData = async () => { throw new Error('not supported'); };
+    fake.attachError = new Error('cannot attach');
+
+    await expect(fake.device.clearAppData(APP)).rejects.toThrow('not supported');
+    await fake.device.disconnect();
+
+    expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('after stopping it failed: cannot attach')]);
+  });
+
+  test('routes apply to an app that is running although its launch failed', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    fake.driver.launchApp = async () => { throw new Error('launch timed out'); };
+
+    await expect(fake.device.launchApp(APP)).rejects.toThrow('launch timed out');
+
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+    await fake.device.disconnect();
+    expect(failures).toEqual([]);
+  });
+
+  test('a launch that failed fails the test when no app can be intercepted, unless a later launch works', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', answerWith('mock'));
+    const launchApp = fake.driver.launchApp;
+    fake.driver.launchApp = async () => {
+      fake.foreground = 'home';
+      throw new Error('not installed');
+    };
+
+    await expect(fake.device.launchApp(APP)).rejects.toThrow('not installed');
+    fake.driver.launchApp = launchApp;
+    await fake.device.launchApp(APP);
+    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+    await fake.device.disconnect();
+    expect(failures).toEqual([]);
+
+    await fake.device.launchApp(APP);
+    await fake.device.route('**', answerWith('mock'));
+    fake.driver.launchApp = async () => {
+      fake.foreground = 'home';
+      throw new Error('not installed');
+    };
+    await expect(fake.device.launchApp(APP)).rejects.toThrow('not installed');
+    await fake.device.disconnect();
+    expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('routes need a running app to apply to')]);
   });
 
   test('installing another app keeps interception on, without a gap', async () => {
