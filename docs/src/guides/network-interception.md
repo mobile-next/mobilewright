@@ -180,6 +180,8 @@ If the test has not launched an app, `device.route()` tries the app in front. Wh
 
 `device.installApp()` leaves interception on. If it replaces the app that is being intercepted, launch the app again: the routes apply to the new one. A test that ends without that launch fails.
 
+When `device.launchApp()` fails, nothing is intercepted until another launch works. A test that catches the error and ends without one fails, because the app may be running and use the real server. If a test expects a launch to fail, call `await device.unrouteAll()` before it.
+
 An app that is started by `device.openUrl()` is not intercepted. `openUrl()` throws when there are routes and no launched app. Launch the app first, then open the URL.
 
 ## Remove routes

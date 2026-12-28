@@ -219,11 +219,12 @@ export class Device {
   }
 
   private async _launchApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
+    const { connection } = this.network;
     await this.network.release();
     try {
       await this.startApp(bundleId, opts);
     } catch (error) {
-      await this.network.launchFailed(bundleId);
+      this.network.launchFailed(bundleId, error, connection);
       throw error;
     }
     await this.network.appLaunched(bundleId);

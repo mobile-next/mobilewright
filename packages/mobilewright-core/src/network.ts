@@ -100,7 +100,7 @@ function isParsable(json: string): boolean {
 
 /** A request the app made. */
 export class Request {
-  private readonly overrides: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer } = {};
+  private overrides: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer } = {};
 
   /** @internal */
   constructor(private readonly paused: PausedRequest) {}
@@ -184,8 +184,9 @@ export class Request {
     }
   }
 
-  /** @internal */
-  _override({ url, method, headers, postData }: RequestOverrides): void {
+  /** Returns a function that takes the changes back. @internal */
+  _override({ url, method, headers, postData }: RequestOverrides): () => void {
+    const before = { ...this.overrides };
     if (url) {
       if (new URL(url).protocol !== new URL(this.paused.url).protocol) {
         throw new Error('New URL must have same protocol as overridden URL');
@@ -205,6 +206,9 @@ export class Request {
     } else if (postData) {
       this.overrides.body = Buffer.from(JSON.stringify(postData), 'utf-8');
     }
+    return () => {
+      this.overrides = before;
+    };
   }
 
   /** What to replace in the app's request. @internal */
@@ -347,8 +351,14 @@ export class Route {
   /** Send the request to the server, optionally with changes. Other handlers do not see it. */
   continue(options: RequestOverrides = {}): Promise<void> {
     return this.answer(async () => {
-      this._request._override(options);
-      await this._session.continue(this.id, this._request._changes());
+      const undo = this._request._override(options);
+      try {
+        await this._session.continue(this.id, this._request._changes());
+      } catch (error) {
+        // the next handler, or another answer, starts from what was there before
+        undo();
+        throw error;
+      }
     });
   }
 
@@ -514,7 +524,7 @@ async function toResponse(options: FulfillOptions, requestMethod: string): Promi
   }
   if (bytes && bytes.length > 0) {
     headers['content-length'] = String(bytes.length);
-  } else if (bytes) {
+  } else {
     delete headers['content-length'];
     delete headers['content-encoding'];
   }
@@ -600,6 +610,8 @@ export class Network {
   private queue: Promise<unknown> = Promise.resolve();
   /** Why routes have no app to apply to and wait for a launch. Fails the test if there is none. */
   private waitReason: string | undefined;
+  /** The app that could not be stopped, and the `waitReason` that came from it. */
+  private failedStop: { bundleId: string; reason: string } | undefined;
   /** An error no test runner took, for the next call that can throw it. */
   private unreportedError: Error | undefined;
   /** Errors of sessions that were lost, which their unanswered requests fail with too. */
@@ -607,7 +619,7 @@ export class Network {
   /** Until when a loss of interception is taken for the result of device.installApp(). */
   private installEffectUntil = 0;
   /** Counts connections, because a handler may outlive the test it belongs to. */
-  private connection = 0;
+  connection = 0;
 
   constructor(private readonly driver: MobilewrightDriver) {}
 
@@ -673,19 +685,32 @@ export class Network {
     await this.inTurn(() => this.turnOn());
   }
 
-  /** The app may be running all the same, so the routes apply to the app in front, or wait for the next launch. Never rejects. */
-  async launchFailed(bundleId: string): Promise<void> {
-    this.bundleId = undefined;
-    await this.inTurn(() => this.turnOn()).catch((error) => {
-      this.bundleId = null;
-      this.waitReason = `Launching ${bundleId} failed, and the app in front could not be intercepted: ${toError(error).message}`;
-    });
+  /**
+   * The app may be running all the same, or come to the front later. Its requests would reach the real server
+   * unnoticed, so the routes wait for a launch that works. `connection` is the one the launch began in.
+   */
+  launchFailed(bundleId: string, error: unknown, connection: number): void {
+    // a launch that outlived its test, or was overtaken by another one
+    if (connection !== this.connection || this.bundleId !== null) {
+      return;
+    }
+    if (this.hasRoutes) {
+      this.waitReason = `Launching ${bundleId} failed: ${toError(error).message}`;
+    } else {
+      // a later route() takes the app in front
+      this.bundleId = undefined;
+    }
   }
 
   /** Runs an action that stops the app, which would otherwise count as losing it. */
   async whileStopping(bundleId: string, action: () => Promise<void>): Promise<void> {
     if (bundleId !== this.bundleId) {
-      return action();
+      await action();
+      // stopping it failed before, and now it is stopped after all
+      if (this.failedStop?.bundleId === bundleId && this.failedStop.reason === this.waitReason) {
+        this.waitReason = undefined;
+      }
+      return;
     }
     await this.release();
     try {
@@ -696,6 +721,7 @@ export class Network {
         debug('%s is gone: %s', bundleId, attachError);
         this.bundleId = null;
         this.waitReason = `${bundleId} could not be intercepted again after stopping it failed: ${toError(attachError).message}`;
+        this.failedStop = { bundleId, reason: this.waitReason };
       });
       throw error;
     }

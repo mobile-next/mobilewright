@@ -302,6 +302,13 @@ test.describe('fulfill()', () => {
     expect(await responseTo({})).toEqual({ status: 200, headers: {} });
   });
 
+  test('without a body has no length of one', async () => {
+    const fake = await launched();
+    await fake.device.route('**', (route) => route.fulfill({ status: 201, headers: { 'Content-Length': '100', location: '/a' } }));
+
+    expect(await fake.fetch(URL_A)).toEqual(['fulfill', { status: 201, headers: { location: '/a' } }]);
+  });
+
   test('sends json with its content type and length', async () => {
     expect(await responseTo({ status: 201, json: { a: 'é' }, headers: { 'X-One': '1' } })).toEqual({
       status: 201,
@@ -1170,6 +1177,17 @@ test.describe('errors', () => {
     expect(failures).toEqual([]);
   });
 
+  test('fallback() after a continue() that failed has none of its changes', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    await fake.device.route('**', async (route) => {
+      await route.continue({ method: 'PUT', headers: {} }).catch(() => route.fallback());
+    });
+
+    expect(await fake.fetch(URL_A, { headers: { accept: '*/*' } })).toEqual(['continue', {}]);
+    expect(failures).toEqual([]);
+  });
+
   test('a handler that throws after it answered fails only the test', async () => {
     const failures = recordFailures();
     const fake = await launched();
@@ -1403,45 +1421,115 @@ test.describe('app lifecycle', () => {
     expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('after stopping it failed: cannot attach')]);
   });
 
-  test('routes apply to an app that is running although its launch failed', async () => {
+  test('stopping the app at the second try settles it', async () => {
     const failures = recordFailures();
     const fake = await launched();
     await fake.device.route('**', answerWith('mock'));
-    fake.driver.launchApp = async () => { throw new Error('launch timed out'); };
+    const terminateApp = fake.driver.terminateApp;
+    fake.driver.terminateApp = async () => { throw new Error('busy'); };
+    fake.attachError = new Error('cannot attach');
 
-    await expect(fake.device.launchApp(APP)).rejects.toThrow('launch timed out');
-
-    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+    await expect(fake.device.terminateApp(APP)).rejects.toThrow('busy');
+    fake.driver.terminateApp = terminateApp;
+    await fake.device.terminateApp(APP);
     await fake.device.disconnect();
+
     expect(failures).toEqual([]);
   });
 
-  test('a launch that failed fails the test when no app can be intercepted, unless a later launch works', async () => {
-    const failures = recordFailures();
-    const fake = await launched();
-    await fake.device.route('**', answerWith('mock'));
-    const launchApp = fake.driver.launchApp;
-    fake.driver.launchApp = async () => {
-      fake.foreground = 'home';
-      throw new Error('not installed');
-    };
+  test.describe('a launch that fails', () => {
+    /** The next launch fails, with `front` in front afterwards. Returns a function that repairs it. */
+    function breakLaunch(fake: FakeDevice, front: string): () => void {
+      const launchApp = fake.driver.launchApp;
+      fake.driver.launchApp = async () => {
+        fake.foreground = front;
+        throw new Error('launch timed out');
+      };
+      return () => { fake.driver.launchApp = launchApp; };
+    }
 
-    await expect(fake.device.launchApp(APP)).rejects.toThrow('not installed');
-    fake.driver.launchApp = launchApp;
-    await fake.device.launchApp(APP);
-    expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
-    await fake.device.disconnect();
-    expect(failures).toEqual([]);
+    for (const front of [APP, OTHER_APP, 'home']) {
+      test(`fails the test when no other launch follows, with ${front} in front`, async () => {
+        const failures = recordFailures();
+        const fake = await launched();
+        await fake.device.route('**', answerWith('mock'));
+        breakLaunch(fake, front);
 
-    await fake.device.launchApp(APP);
-    await fake.device.route('**', answerWith('mock'));
-    fake.driver.launchApp = async () => {
-      fake.foreground = 'home';
-      throw new Error('not installed');
-    };
-    await expect(fake.device.launchApp(APP)).rejects.toThrow('not installed');
-    await fake.device.disconnect();
-    expect(failures.map((error) => error.message)).toEqual([expect.stringContaining('routes need a running app to apply to')]);
+        await expect(fake.device.launchApp(APP)).rejects.toThrow('launch timed out');
+        expect(fake.isIntercepting).toBe(false);
+        await expect(fake.device.openUrl('app://x')).rejects.toThrow('routes need a running app');
+        await fake.device.disconnect();
+
+        expect(failures.map((error) => error.message)).toEqual([expect.stringContaining(`Launching ${APP} failed: launch timed out`)]);
+      });
+    }
+
+    test('does not attach to the app that was there before when it comes to the front too late', async () => {
+      const failures = recordFailures();
+      const fake = await launched();
+      await fake.device.route('**', answerWith('mock'));
+      fake.log.length = 0;
+      fake.driver.launchApp = async () => { /* the app is slow, and APP stays in front */ };
+
+      await expect(fake.device.launchApp(OTHER_APP)).rejects.toThrow('timed out waiting');
+      await fake.device.disconnect();
+
+      expect(fake.log).toEqual([`detach ${APP}`, 'disconnect']);
+      expect(failures.map((error) => error.message)).toEqual([expect.stringContaining(`Launching ${OTHER_APP} failed`)]);
+    });
+
+    test('does not matter when the next one works', async () => {
+      const failures = recordFailures();
+      const fake = await launched();
+      await fake.device.route('**', answerWith('mock'));
+      const repair = breakLaunch(fake, 'home');
+      await expect(fake.device.launchApp(APP)).rejects.toThrow('launch timed out');
+      repair();
+
+      await fake.device.launchApp(APP);
+
+      expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+      await fake.device.disconnect();
+      expect(failures).toEqual([]);
+    });
+
+    test('does not matter without routes, and a later route() takes the app in front', async () => {
+      const failures = recordFailures();
+      const fake = await launched();
+      breakLaunch(fake, APP);
+      await expect(fake.device.launchApp(APP)).rejects.toThrow('launch timed out');
+
+      await fake.device.route('**', answerWith('mock'));
+
+      expect(bodyOf(await fake.fetch(URL_A))).toBe('mock');
+      await fake.device.disconnect();
+      expect(failures).toEqual([]);
+    });
+
+    test('after its test has ended does not touch the next one', async () => {
+      const failures = recordFailures();
+      const fake = await launched();
+      await fake.device.route('**', answerWith('mock'));
+      const launchApp = fake.driver.launchApp;
+      let fail!: (error: Error) => void;
+      fake.driver.launchApp = () => new Promise((_, reject) => { fail = reject; });
+      const late = fake.device.launchApp(APP);
+      await expect.poll(() => fail).toBeDefined();
+      await fake.device.disconnect();
+      failures.length = 0;
+
+      fake.driver.launchApp = launchApp;
+      await fake.device.launchApp(APP);
+      await fake.device.route('**', answerWith('mock'));
+      fail(new Error('too late'));
+      await expect(late).rejects.toThrow('too late');
+      fake.log.length = 0;
+      await fake.device.terminateApp(APP);
+      await fake.device.disconnect();
+
+      expect(fake.log).toEqual([`detach ${APP}`, `terminateApp ${APP}`, 'disconnect']);
+      expect(failures).toEqual([]);
+    });
   });
 
   test('installing another app keeps interception on, without a gap', async () => {
