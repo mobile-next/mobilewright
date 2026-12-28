@@ -145,7 +145,7 @@ import { defineConfig } from 'mobilewright';
 export default defineConfig({
   platform: 'ios',
   bundleId: 'com.example.myapp',
-  deviceName: /iPhone 16/,
+  deviceName: /iPhone 17/,
   deviceType: 'simulator',
   installApps: './builds/MyApp.zip',
   timeout: 30_000,
