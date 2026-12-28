@@ -23,7 +23,7 @@ Mobilewright drives real simulators, emulators and devices, so it needs a workin
 **Everywhere**
 
 - Node.js 22.12 or newer.
-- A booted simulator or emulator, or a device connected over USB. Mobilewright does not start one for you.
+- A booted simulator or emulator, or a device connected over USB. Mobilewright does not start one for you. [Start a device](#start-a-device) shows the commands.
 
 **For iOS**
 
@@ -47,33 +47,35 @@ npx mobilewright doctor
 ```
 
 ```
-mobilewright doctor  v0.0.1
+mobilewright doctor  v1.5.0
 ────────────────────────────────────────────────────────────
 
   System
-    ✓  macOS  macOS 15.7.4  [Apple Silicon (arm64)]
-    ✓  Git  2.50.1 (Apple Git-155)
-    ✓  Node.js  v22.19.0
-    ✓  npm  10.9.3
-    ✓  mobilecli  mobilecli version 0.3.66
+    ✓  macOS  macOS 27.2.1  [Apple Silicon (arm64)]
+    ✓  Git  2.49.0
+    ✓  Node.js  v24.24.0
+    ✓  npm  12.2.3
+    ✓  mobilecli  mobilecli version 1.0.30
     ✓  mobilecli devices  2 online devices
-       iPhone (00008030-000E1D892340802E)
-       iPhone 17 Pro (6A557392-1480-4355-9EBC-B1D12A0F665D)
+       Pixel 7 Pro (Pixel_7_Pro) — agent: not needed on Android
+       iPhone 17 (A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D) — agent: unknown
 
   iOS
-    ✓  Xcode  26.0.1 (17A400)
+    ✓  Xcode  27.3 (27C47)
     ✓  Xcode Command Line Tools  /Applications/Xcode.app/Contents/Developer
-    ✓  iOS Simulators  62 available, 2 booted
+    ✓  iOS Simulators  38 available, 1 booted
+       iPhone 17 (A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D)
 
   Android
-    ✓  Java (JDK)  21.0.10
-    ✓  JAVA_HOME  /Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-    ✓  ANDROID_HOME  /Users/john/Library/Android/sdk
+    ✓  Java (JDK)  11.0.6
+    ✓  JAVA_HOME  /Library/Java/JavaVirtualMachines/jdk-11.0.6.jdk/Contents/Home
+    ✓  ANDROID_HOME  /Users/you/Library/Android/sdk
     ✓  ADB (Android Debug Bridge)  1.0.41
-    ✓  ADB Devices  0 devices connected
-    ✓  Android Emulator  36.1.9.0
-    ✓  Android SDK Platforms  API 35 (latest)  [4 platforms installed]
-    ✓  Android Build Tools  35.0.0 (latest)  [3 versions installed]
+    ✓  ADB Devices  1 device connected
+       ["emulator-5554"]
+    ✓  Android Emulator  37.3.10.0
+    ✓  Android SDK Platforms  API 37 (latest)  [3 platforms installed]
+    ✓  Android Build Tools  36.0.0 (latest)  [4 versions installed]
 
 ────────────────────────────────────────────────────────────
   Summary  17 ok
@@ -81,6 +83,64 @@ mobilewright doctor  v0.0.1
 ```
 
 Every failing check comes with the commands that resolve it. See [Troubleshooting](../guides/troubleshooting.md) for the full breakdown and for `--json` output.
+
+## Start a device
+
+Start one device before you run a test. When no device is running, `mobilewright doctor` shows a warning on the `mobilecli devices` line. The commands in this section are for macOS. On Windows, follow [Setting up on Windows](./windows.md).
+
+### Boot an iOS simulator
+
+List the simulators that are installed:
+
+```bash
+xcrun simctl list devices available
+```
+
+Boot one of them by name:
+
+```bash
+xcrun simctl boot "iPhone 17"
+```
+
+`simctl boot` starts the simulator without a window. If the name appears under more than one iOS version, use the identifier in place of the name. The identifier is the first value in parentheses on each line of the list.
+
+### Start an Android emulator
+
+List your Android virtual devices:
+
+```bash
+$ANDROID_HOME/emulator/emulator -list-avds
+```
+
+Start one of them by name:
+
+```bash
+$ANDROID_HOME/emulator/emulator -avd Pixel_7_Pro
+```
+
+The `emulator` command keeps running until you close the emulator, so use a second terminal for the next steps. If the list is empty, create a virtual device in the **Device Manager** of Android Studio.
+
+### Connect a real device
+
+- **Android:** Turn on USB debugging on the phone. Connect the phone with a USB cable. Run `adb devices`. The phone must show the state `device`.
+- **iOS:** Connect the iPhone with a USB cable. Tap **Trust** on the iPhone. A real iPhone needs more setup than a simulator, so use a simulator for your first run.
+
+### Check that Mobilewright sees the device
+
+List the devices that Mobilewright can use:
+
+```bash
+npx mobilewright devices
+```
+
+```
+ID                                      Name                     Platform  Type        State
+-------------------------------------------------------------------------------------------------
+Pixel_7_Pro                             Pixel 7 Pro              android   emulator    online
+A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D    iPhone 17                ios       simulator   online
+```
+
+The device is ready when its state is `online`. The first boot of an emulator can take more than a minute. If the device is missing from the list, wait, then run the command again.
 
 ## Installing Mobilewright
 
