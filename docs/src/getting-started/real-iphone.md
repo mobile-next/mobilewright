@@ -89,7 +89,7 @@ npx mobilewright doctor --category system
        iPhone (00008101-000A1B2C3D4E5F60) — agent: com.mobilenext.devicekit-iosUITests.xctrunner v0.0.38
 ```
 
-`agent: not installed` means that step 3 did not finish. With an explicit App ID, the bundle ID in the `agent:` line is the one from your profile.
+`agent: unknown` or `agent: not installed` means that the device agent is not on the iPhone. Repeat step 3. With an explicit App ID, the bundle ID in the `agent:` line is the one from your profile.
 
 ## 5. Point the config at the iPhone
 
