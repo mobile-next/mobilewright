@@ -84,13 +84,13 @@ Every failing check comes with the commands that resolve it. See [Troubleshootin
 
 ## Installing Mobilewright
 
-Scaffold a new project in an empty directory:
+Scaffold a new project in an empty directory, or in the root directory of your app:
 
 ```bash
 npm init mobilewright@latest
 ```
 
-The first time, npm asks whether to install the `create-mobilewright` package. Answer `y`. The scaffold then asks four questions:
+The first time, npm asks whether to install the `create-mobilewright` package. Answer `y`. The scaffold then asks four questions, one at a time:
 
 ```
 ? Do you want to use TypeScript or JavaScript? › - Use arrow-keys. Return to submit.
@@ -103,9 +103,9 @@ The first time, npm asks whether to install the `create-mobilewright` package. A
 ? Directory name for test files? › tests
 ```
 
-The bundle ID is the bundle identifier of your iOS app or the package name of your Android app. If the directory contains an Xcode project, an `app/build.gradle` or `app/build.gradle.kts` file, or an Expo `app.json`, the scaffold reads the bundle ID from it and pre-fills the answer.
+The bundle ID is the bundle identifier of your iOS app or the package name of your Android app. The scaffold looks for an Xcode project, an `app/build.gradle` or `app/build.gradle.kts` file, and an Expo `app.json` file. It looks in the current directory and in the `ios` and `android` subdirectories. If the scaffold finds a bundle ID, it pre-fills the answer.
 
-After the last answer, the scaffold installs `mobilewright` and `@mobilewright/test` with `npm install`, writes the project files, and prints the commands that you can run next:
+After the last answer, the scaffold installs `mobilewright` and `@mobilewright/test` with `npm install` and writes the project files. A TypeScript project also gets `typescript` and `@types/node`. The scaffold then prints the commands that you can run next:
 
 ```
 Success! Created mobilewright project.
@@ -211,11 +211,11 @@ To open last HTML report run:
   npx playwright show-report mobilewright-report
 ```
 
-To list the tests without a device, run `npx mobilewright test --list`.
+To list the tests without running them, run `npx mobilewright test --list`.
 
 ## HTML test reports
 
-The generated config already sets the HTML reporter, so each test run writes a report to the `mobilewright-report` directory. After the test run, open the report:
+The generated config already sets the HTML reporter, so each test run writes a report to the `mobilewright-report` directory. If you wrote the config yourself, run `npx mobilewright test --reporter html` to get the report. After the test run, open the report:
 
 ```bash
 npx mobilewright show-report
