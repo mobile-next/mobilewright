@@ -4,11 +4,11 @@ type StepRunner = <T>(title: string, fn: () => Promise<T>) => Promise<T>;
 
 /** One app on a device, addressed by its bundle id. Get one from `device.app(bundleId)`. */
 export class App {
-  private readonly driver: MobilewrightDriver;
+  private readonly driver: Pick<MobilewrightDriver, 'clearAppData'>;
   readonly bundleId: string;
   private readonly step: StepRunner;
 
-  constructor(driver: MobilewrightDriver, bundleId: string, step: StepRunner) {
+  constructor(driver: Pick<MobilewrightDriver, 'clearAppData'>, bundleId: string, step: StepRunner) {
     this.driver = driver;
     this.bundleId = bundleId;
     this.step = step;

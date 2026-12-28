@@ -38,6 +38,7 @@ import {
   shouldAttachScreenshot,
   parseViewTreeOption,
   resolveInstallAppPaths,
+  disconnectAndRelease,
 } from './fixture-helpers.js';
 
 const debug = createDebug('mw:test:fixtures');
@@ -210,8 +211,7 @@ export const test = base.extend<MobilewrightTestFixtures>({
 
       await use(device);
     } finally {
-      await device.disconnect();
-      await client.release(handle.allocationId);
+      await disconnectAndRelease(device, () => client.release(handle.allocationId));
     }
   }, { timeout: 0 }],
 

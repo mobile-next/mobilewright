@@ -17,6 +17,7 @@ import type {
 import { App } from './app.js';
 import { Screen } from './screen.js';
 import type { LocatorOptions, StepFn } from './locator.js';
+import { Network, type RouteHandler, type RouteUrl } from './network.js';
 import { runStep } from './stackTrace.js';
 import { retryUntil } from './poll.js';
 
@@ -57,11 +58,13 @@ export class Device {
   private _stepFn: StepFn | null = null;
   private session: Session | null = null;
   private readonly opts: DeviceOptions;
+  private readonly network: Network;
 
   constructor(driver: MobilewrightDriver, opts: DeviceOptions = {}) {
     polyfillFill(driver);
     this.driver = driver;
     this.opts = opts;
+    this.network = new Network(driver);
   }
 
   /** Register a callback to run on close(). Used by launchers for cleanup. */
@@ -77,6 +80,12 @@ export class Device {
   }
 
   async disconnect(): Promise<void> {
+    await this._disconnect();
+    this.network.throwUnreportedError();
+  }
+
+  private async _disconnect(): Promise<void> {
+    await this.network.close();
     await this.driver.disconnect();
   }
 
@@ -91,11 +100,12 @@ export class Device {
 
   /** Full cleanup: disconnect + run any registered cleanup callbacks. */
   async close(): Promise<void> {
-    await this.disconnect();
+    await this._disconnect();
     for (const cb of this.cleanupCallbacks) {
       await cb();
     }
     this.cleanupCallbacks = [];
+    this.network.throwUnreportedError();
   }
 
   /** Wire test-step reporting for this device and its screen (report visibility). */
@@ -164,12 +174,42 @@ export class Device {
   }
 
   async openUrl(url: string): Promise<void> {
-    return this._step('device.openUrl()', () => this.driver.openUrl(url));
+    return this._step('device.openUrl()', async () => {
+      await this.network.assertNotWaitingForLaunch();
+      await this.driver.openUrl(url);
+    });
   }
 
   /** Alias for openUrl — matches Playwright's page.goto(). */
   async goto(url: string): Promise<void> {
     return this.openUrl(url);
+  }
+
+  // ─── Network ─────────────────────────────────────────────────
+
+  /**
+   * Handle the network requests of the app whose URL matches, like Playwright's `context.route()`.
+   * `url` is a glob, a RegExp, or a function that gets the URL. The newest matching route goes first.
+   *
+   * Applies to the app this device launched, and to the ones it launches later, until the device
+   * disconnects. Resolves once requests are really being intercepted, or, when no app is running,
+   * right away: `launchApp()` then turns interception on. The app has to be a debug build.
+   */
+  async route(url: RouteUrl, handler: RouteHandler, options: { times?: number } = {}): Promise<void> {
+    return this._step('device.route()', () => this.network.route(url, handler, options.times));
+  }
+
+  /** Remove the routes with this `url`, or only the one with this `handler`. */
+  async unroute(url: RouteUrl, handler?: RouteHandler): Promise<void> {
+    return this._step('device.unroute()', () => this.network.unroute(url, handler));
+  }
+
+  /**
+   * Remove all routes. `behavior` says what to do about handlers that are still running:
+   * 'wait' for them, 'ignoreErrors' they throw from now on, or neither ('default').
+   */
+  async unrouteAll(options: { behavior?: 'wait' | 'ignoreErrors' | 'default' } = {}): Promise<void> {
+    return this._step('device.unrouteAll()', () => this.network.unrouteAll(options.behavior));
   }
 
   // ─── App control ─────────────────────────────────────────────
@@ -179,8 +219,15 @@ export class Device {
   }
 
   private async _launchApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
+    await this.network.release();
+    await this.startApp(bundleId, opts);
+    await this.network.appLaunched(bundleId);
+  }
+
+  private async startApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
     await this.driver.launchApp(bundleId, this.withLaunchDefaults(opts));
-    if (opts?.noWaitAfter) {
+    // only the app in front can be intercepted
+    if (opts?.noWaitAfter && !this.network.hasRoutes) {
       return;
     }
     const timeout = this.opts.appLaunchTimeout ?? LAUNCH_APP_TIMEOUT;
@@ -222,17 +269,21 @@ export class Device {
 
   async terminateApp(bundleId: string): Promise<void> {
     debug('terminating %s', bundleId);
-    return this._step('device.terminateApp()', () => this.driver.terminateApp(bundleId));
+    return this._step('device.terminateApp()', () => this.network.whileStopping(bundleId, () => this.driver.terminateApp(bundleId)));
   }
 
   /** Clear the app's data. On Android this also resets its runtime permissions, so permission dialogs show again. */
   async clearAppData(bundleId: string): Promise<void> {
-    return this._step('device.clearAppData()', () => this.driver.clearAppData(bundleId));
+    return this._step('device.clearAppData()', () => this._clearAppData(bundleId));
+  }
+
+  private async _clearAppData(bundleId: string): Promise<void> {
+    await this.network.whileStopping(bundleId, () => this.driver.clearAppData(bundleId));
   }
 
   /** The app with this bundle id, for app-level actions such as `app.clearData()`. */
   app(bundleId: string): App {
-    return new App(this.driver, bundleId, (title, fn) => this._step(title, fn));
+    return new App({ clearAppData: (id) => this._clearAppData(id) }, bundleId, (title, fn) => this._step(title, fn));
   }
 
   async listApps(): Promise<AppInfo[]> {
@@ -244,7 +295,7 @@ export class Device {
   }
 
   async installApp(path: string): Promise<void> {
-    return this._step('device.installApp()', () => {
+    return this._step('device.installApp()', () => this.network.whileInstalling(() => {
       const { installTimeout } = this.opts;
       if (installTimeout === undefined) {
         return this.driver.installApp(path);
@@ -254,11 +305,11 @@ export class Device {
         installTimeout,
         `installApp timed out after ${installTimeout}ms`,
       );
-    });
+    }));
   }
 
   async uninstallApp(bundleId: string): Promise<void> {
-    return this._step('device.uninstallApp()', () => this.driver.uninstallApp(bundleId));
+    return this._step('device.uninstallApp()', () => this.network.whileStopping(bundleId, () => this.driver.uninstallApp(bundleId)));
   }
 
   // ─── Recording ─────────────────────────────────────────────────

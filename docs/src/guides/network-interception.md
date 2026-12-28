@@ -1,0 +1,172 @@
+---
+sidebar_position: 13
+title: Network Interception
+description: "Mock, change or block the network requests of your iOS or Android app in Mobilewright tests with device.route(), the mobile version of Playwright's route()."
+---
+
+# Network Interception
+
+Use `device.route()` to answer your app's HTTP and HTTPS requests from the test. The app needs no proxy, no certificate and no code change. The API is Playwright's [`browserContext.route()`](https://playwright.dev/docs/api/class-browsercontext#browser-context-route).
+
+```typescript
+import { test, expect } from '@mobilewright/test';
+
+test('a coupon takes half off', async ({ device, screen }) => {
+  await device.route('**/coupons/ZAPHOD.json', async (route) => {
+    await route.fulfill({ json: { name: 'ZAPHOD', percentOff: 50 } });
+  });
+
+  await screen.getByPlaceholder('Coupon code').fill('ZAPHOD');
+  await screen.getByText('Apply').tap();
+  await expect(screen.getByText('50% off')).toBeVisible();
+});
+```
+
+Your app has to be a debug build that makes its requests with `URLSession` (iOS) or OkHttp (Android). See [what is not covered](#limits).
+
+`device.route()` needs a mobilecli release that supports network interception. It is not supported on Mobile Next cloud devices yet.
+
+## Choosing requests
+
+The first argument is a glob, a regular expression, or a function that gets the URL:
+
+```typescript
+await device.route('**/api/orders', handler);
+await device.route(/\/api\/v\d+\/orders$/, handler);
+await device.route((url) => url.searchParams.get('page') === '2', handler);
+```
+
+A glob has to match the whole URL, including the query string. `*` matches anything but a slash, `**` matches slashes too, and `{png,jpg}` matches either.
+
+When several routes match, the newest one handles the request. A request that no route matches goes to the real server.
+
+To handle only the first requests, pass `times`:
+
+```typescript
+// the first try fails, the retry reaches the server
+await device.route('**/api/orders', (route) => route.abort(), { times: 1 });
+```
+
+## Mock a response
+
+```typescript
+await route.fulfill({ json: { items: [] } });
+await route.fulfill({ status: 500, body: 'Something went wrong' });
+await route.fulfill({ path: 'fixtures/menu.json' });
+```
+
+`headers` and `contentType` can be set too. With `path`, the content type comes from the file's extension.
+
+## Simulate a network error
+
+```typescript
+await device.route('**/api/**', (route) => route.abort());
+await device.route('**/api/orders', (route) => route.abort('timedout'));
+```
+
+On iOS the app sees a timeout for `timedout`, a refused connection for `connectionrefused`, and a lost connection for any other code. On Android it always gets an `IOException`.
+
+## Change a request
+
+`route.continue()` sends the request to the server with the changes you give it:
+
+```typescript
+await device.route('**/api/**', async (route) => {
+  const headers = { ...route.request().headers(), 'x-feature': 'on' };
+  await route.continue({ headers });
+});
+```
+
+Headers can be added and changed, but not removed: `continue()` throws when `headers` lacks one that the request had.
+
+`url`, `method` and `postData` can be changed as well. The new URL must have the same protocol as the original.
+
+## Handle some requests, pass on the rest
+
+`route.fallback()` hands the request to the next matching route, or to the server if there is none. This lets a test refine routes that a `beforeEach` has set:
+
+```typescript
+test.beforeEach(async ({ device }) => {
+  await device.route('**/api/**', (route) => route.fulfill({ json: {} }));
+});
+
+test('sends the order', async ({ device, screen }) => {
+  const orders: unknown[] = [];
+  await device.route('**/api/orders', async (route) => {
+    if (route.request().method() === 'POST') {
+      orders.push(route.request().postDataJSON());
+    }
+    await route.fallback();
+  });
+
+  await screen.getByText('Place Order').tap();
+  await expect.poll(() => orders.length).toBe(1);
+});
+```
+
+`fallback()` takes the same changes as `continue()`. The next handler sees the changed request, but which routes match is always decided by the original URL, as Playwright documents it.
+
+To block everything except images:
+
+```typescript
+await device.route((url) => !/\.(png|jpe?g)$/.test(url.pathname), (route) => route.abort());
+```
+
+## Requests made at launch
+
+With an app running, `device.route()` returns once its requests are really being intercepted, so the next tap is always covered. The first `route()` after an app launch can take 10 seconds or more on iOS, because Mobilewright has to attach to the app. Allow for that in your [test timeout](../test/timeouts.md).
+
+Routes last until the test ends, and apply again to every app you launch in it with `device.launchApp()`. You can also set them before the launch:
+
+```typescript
+test.use({ autoAppLaunch: false });
+
+test('shows the mocked menu', async ({ device, screen }) => {
+  await device.route('**/menu.json', (route) => route.fulfill({ path: 'fixtures/menu.json' }));
+  await device.launchApp('com.example.app');
+});
+```
+
+Mobilewright attaches after the app has come to the foreground, so requests that the app makes while it starts are missed.
+
+If the test has not launched an app, `device.route()` tries the app in front. When that app can't be intercepted, for example because it is the home screen or a release build, `route()` still returns and waits for `device.launchApp()`. Until then no request is intercepted. If the test ends without a launch, it fails and tells you why the app in front could not be intercepted.
+
+`device.installApp()` leaves interception on. If it replaces the app that is being intercepted, launch the app again: the routes apply to the new one. A test that ends without that launch fails.
+
+An app that is started by `device.openUrl()` is not intercepted. `openUrl()` throws when there are routes and no launched app. Launch the app first, then open the URL.
+
+## Remove routes
+
+```typescript
+await device.unroute('**/api/orders');          // every route with this URL
+await device.unroute('**/api/orders', handler); // only the one with this handler
+await device.unrouteAll();
+```
+
+Handlers that are running go on. `device.unrouteAll({ behavior: 'wait' })` waits for them, and `'ignoreErrors'` ignores what they throw. You don't need to remove routes at the end of a test, unless a handler makes assertions: see below.
+
+## When a test fails
+
+A handler that throws, including by a failed `expect()`, fails the test, like `expect.soft()` does. The test goes on, and the app gets a network error for the request.
+
+Handlers that make assertions must finish before the test ends. Otherwise a failure can be missed, or an `expect.soft()` can be counted against the next test. Wait for them at the end of the test:
+
+```typescript
+await device.unrouteAll({ behavior: 'wait' });
+```
+
+A handler may also leave a request unanswered, for example to test a loading state. That does not fail the test.
+
+The test also fails when interception stops by itself, for example because the app crashed. Otherwise the rest of the test would use the real server without telling you.
+
+## Limits
+
+- Only debug builds: an iOS build with the `get-task-allow` entitlement, or an Android build with `android:debuggable="true"`.
+- Only `URLSession` data tasks on iOS and OkHttp on Android. Requests from [web views](./webviews.md), Flutter, WebSockets, `HttpURLConnection`, and `URLSession` upload and download tasks go through untouched.
+- On iOS, while there is any route, all requests that continue to the server are sent by Mobilewright's own session, even when no route matches. This skips the app's certificate pinning, private cookies and custom authentication, so a request that the app should reject can succeed. Do not use routes in tests of those features.
+- Answer within 60 seconds. After that the request goes to the real server.
+- When more than 256 requests are waiting at once, the ones after that go to the real server.
+- A body in `fulfill()` or `continue()` can have up to 512 KB. A larger one throws.
+- Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
+- While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
+- HAR files, `waitForRequest()`, `waitForResponse()`, `route.fetch()`, `route.fulfill({ response })` and `URLPattern` are not supported.

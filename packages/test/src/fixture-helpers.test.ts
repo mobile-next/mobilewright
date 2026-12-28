@@ -15,6 +15,7 @@ import {
   shouldAttachScreenshot,
   parseViewTreeOption,
   resolveInstallAppPaths,
+  disconnectAndRelease,
 } from './fixture-helpers.js';
 
 function writeTempFile(name: string, bytes: Buffer): string {
@@ -270,4 +271,13 @@ test.describe('resolveInstallAppPaths', () => {
   test('returns an empty list when nothing is configured', () => {
     expect(resolveInstallAppPaths(undefined, configDir)).toEqual([]);
   });
+});
+
+test('disconnectAndRelease() gives the device back also when disconnecting fails, and passes on the error', async () => {
+  const calls: string[] = [];
+  const device = { disconnect: async () => { calls.push('disconnect'); throw new Error('boom'); } };
+
+  await expect(disconnectAndRelease(device, async () => { calls.push('release'); })).rejects.toThrow('boom');
+
+  expect(calls).toEqual(['disconnect', 'release']);
 });
