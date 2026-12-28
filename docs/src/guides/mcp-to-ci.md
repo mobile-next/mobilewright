@@ -90,7 +90,7 @@ npx mobilewright init
 
 `init` writes `mobilewright.config.ts` and an `example.test.ts`. Skip it when the project already has a `mobilewright.config` file of any kind, and delete `example.test.ts` once your own test exists.
 
-In a repository without a `package.json`, such as a native Xcode or Gradle app, the tests get a Node.js project of their own, in `mobile-tests/`. The [`mobilewright-write-tests` skill](https://github.com/mobile-next/mobilewright/blob/main/packages/mobilewright/skills/mobilewright-write-tests/SKILL.md) teaches an agent every step. If you add Mobilewright yourself, `npm init mobilewright@latest` does it interactively, but it replaces an existing config.
+In a repository without a `package.json`, such as a native Xcode or Gradle app, the tests get a Node.js project of their own, in `mobile-tests/`. The `mobilewright-write-tests` skill teaches an agent every step. To install the skill, see [Write tests with a coding agent](./coding-agents.md). If you add Mobilewright yourself, `npm init mobilewright@latest` does it interactively, but it replaces an existing config.
 
 The prompt does not say which locators to use. The agent already knows the role, test ID and text of every element it saw, so the locators come straight from the session. This is the file it wrote for the flow above, unchanged:
 
@@ -250,5 +250,6 @@ Mobile Next Cloud is one of several [cloud providers](../cloud-providers/index.m
 - [Best Practices](./best-practices.md) for running Mobilewright in CI
 - [Cloud providers](../cloud-providers/index.md)
 - [Setting up CI](../getting-started/ci.md), for local simulators and emulators
+- [Write tests with a coding agent](./coding-agents.md), to install the skill that teaches an agent to write these tests
 - [Agent CLI](../agent-cli/introduction.md), a shell alternative to Mobilewright MCP for agents
 - [Codegen](./codegen.md), to record a test by clicking instead of prompting

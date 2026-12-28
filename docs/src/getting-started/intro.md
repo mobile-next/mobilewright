@@ -189,3 +189,4 @@ This starts a local server at `localhost:9323` with an interactive report where 
 - [Configuration](../test/configuration.md) — every config option.
 - [Inspector](../guides/inspector.md) — explore a live screen and find locators.
 - [Setting up CI](./ci.md) — run the suite on every push.
+- [Write tests with a coding agent](../guides/coding-agents.md) — install the plugin that teaches Claude Code, Codex or Cursor to write Mobilewright tests.
