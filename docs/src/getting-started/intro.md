@@ -137,18 +137,19 @@ This test asserts on the text `Welcome`, which almost certainly is not on your a
 
 ## Choosing a device and installing your app
 
-Edit `bundleId` to your app's bundle identifier and `deviceName` to match the device you want. Add `installApps` to install a build before the test runs. This example installs a simulator build on an iPhone simulator:
+Set `bundleId` to your app's bundle identifier. To choose a device, add `deviceName` and `deviceType`. To install a build before the test runs, add `installApps`. This example adds the three options to the generated config, and installs a simulator build on an iPhone simulator:
 
 ```typescript
 import { defineConfig } from 'mobilewright';
 
 export default defineConfig({
-  platform: 'ios',
-  bundleId: 'com.example.myapp',
+  testDir: "./tests",
+  platform: "ios",
+  bundleId: "com.example.myapp",
   deviceName: /iPhone 17/,
-  deviceType: 'simulator',
-  installApps: './builds/MyApp.zip',
-  timeout: 30_000,
+  deviceType: "simulator",
+  installApps: "./builds/MyApp.zip",
+  reporter: [['html', { open: 'never' }]],
 });
 ```
 
