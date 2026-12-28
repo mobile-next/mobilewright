@@ -84,13 +84,42 @@ Every failing check comes with the commands that resolve it. See [Troubleshootin
 
 ## Installing Mobilewright
 
-Scaffold a new project:
+Scaffold a new project in an empty directory:
 
 ```bash
 npm init mobilewright@latest
 ```
 
-This asks three questions — TypeScript or JavaScript, the directory to put tests in (default `tests`), and the bundle ID of the app under test — then writes the project files and runs `npm install` for you. If it finds an Xcode or Gradle project nearby it pre-fills the bundle ID.
+The first time, npm asks whether to install the `create-mobilewright` package. Answer `y`. The scaffold then asks four questions:
+
+```
+? Do you want to use TypeScript or JavaScript? › - Use arrow-keys. Return to submit.
+❯   TypeScript
+    JavaScript
+? Which platform do you want to test? › - Use arrow-keys. Return to submit.
+❯   iOS
+    Android
+? What is the app bundle ID to test? (leave empty to skip) ›
+? Directory name for test files? › tests
+```
+
+The bundle ID is the bundle identifier of your iOS app or the package name of your Android app. If the directory contains an Xcode project, an `app/build.gradle` or `app/build.gradle.kts` file, or an Expo `app.json`, the scaffold reads the bundle ID from it and pre-fills the answer.
+
+After the last answer, the scaffold installs `mobilewright` and `@mobilewright/test` with `npm install`, writes the project files, and prints the commands that you can run next:
+
+```
+Success! Created mobilewright project.
+
+From this directory, you can run:
+  npx mobilewright test
+    Runs your tests. Needs a booted simulator/emulator or a connected device.
+  npx mobilewright test --list
+    Lists the tests without running them.
+  npx mobilewright doctor
+    Checks your setup.
+
+Visit https://mobilewright.dev for more information.
+```
 
 To add Mobilewright to a project that already has a `package.json`, install it directly instead:
 
@@ -100,35 +129,45 @@ npm install --save-dev mobilewright @mobilewright/test
 
 ## Directory layout
 
-After scaffolding, your project looks like this:
+After scaffolding, a TypeScript project looks like this:
 
 ```
+.gitignore
 mobilewright.config.ts
+node_modules/
 package.json
 package-lock.json
+tsconfig.json
 tests/
   example.spec.ts
 ```
 
-The generated `mobilewright.config.ts` sets the target platform, app bundle ID, and device. `platform` is required — tests fail to start without it:
+A JavaScript project has `mobilewright.config.js` and `tests/example.spec.js`, and no `tsconfig.json`.
+
+The generated `mobilewright.config.ts` sets the test directory, the target platform, the app bundle ID, and the HTML reporter. `platform` is required — tests fail to start without it:
 
 ```typescript
 import { defineConfig } from 'mobilewright';
 
 export default defineConfig({
-  platform: 'ios',
-  bundleId: 'com.example.myapp',
-  deviceName: /iPhone/,
-  timeout: 30_000,
+  testDir: "./tests",
+  platform: "ios",
+  bundleId: "com.example.myapp",
+  reporter: [['html', { open: 'never' }]],
 });
 ```
+
+If you left the bundle ID empty, the config has no `bundleId` line. Mobilewright then does not launch an app, and the test runs against the screen that the device shows at that moment. To launch your app before each test, add the `bundleId` line to the config.
 
 And `tests/example.spec.ts` contains a starter test:
 
 ```typescript
+// this is a skeleton test for mobilewright (see https://github.com/mobile-next/mobilewright/blob/main/README.md)
+// for documentation see: https://mobilewright.dev/docs/
+// for agent skill see: https://github.com/mobile-next/mobilewright-skill
 import { test, expect } from '@mobilewright/test';
 
-test('app launches and shows home screen', async ({ screen, device }) => {
+test('app launches and shows home screen', async ({ screen }) => {
   await expect(screen.getByText('Welcome')).toBeVisible();
 });
 ```
@@ -161,23 +200,28 @@ Run the example test:
 npx mobilewright test
 ```
 
-![Running tests](../images/running-tests.png)
+During the run, one line shows the current step. When the test passes, the terminal shows this result:
+
+```
+Running 1 test using 1 worker
+  1 passed (20.7s)
+
+To open last HTML report run:
+
+  npx playwright show-report mobilewright-report
+```
+
+To list the tests without a device, run `npx mobilewright test --list`.
 
 ## HTML test reports
 
-Run tests with the HTML reporter:
-
-```bash
-npx mobilewright test --reporter html
-```
-
-After the test run, open the report:
+The generated config already sets the HTML reporter, so each test run writes a report to the `mobilewright-report` directory. After the test run, open the report:
 
 ```bash
 npx mobilewright show-report
 ```
 
-This starts a local server at `localhost:9323` with an interactive report where you can filter results, inspect errors, and view screenshots.
+This starts a local server at `localhost:9323` with an interactive report where you can filter results, inspect errors, and view screenshots. The `npx playwright show-report mobilewright-report` command from the test output opens the same report.
 
 ![HTML test report](../images/html-report.png)
 
