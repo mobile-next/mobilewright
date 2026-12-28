@@ -1,7 +1,7 @@
 ---
 sidebar_position: 15
 title: Migrate from Maestro
-description: Move Maestro YAML flows to Mobilewright TypeScript tests, one flow at a time, with a table for each Maestro command and selector.
+description: Move Maestro YAML flows to Mobilewright TypeScript tests, one flow at a time, with a table of the Maestro commands and a table of the selectors.
 ---
 
 # Migrate from Maestro
@@ -34,7 +34,7 @@ runs every test during the full migration.
 Run the Mobilewright tests in their own CI job, not in the Maestro job. When a job
 fails, you know which framework failed. Your team decides what "stable" is. For
 example: the test passed in CI for one week, on all the platforms that the Maestro flow
-tests. When you convert the last flow, delete the Maestro job from CI.
+runs on. When you convert the last flow, delete the Maestro job from CI.
 
 Start with a small flow that calls no other flow, for example a login flow. Convert a
 flow that other flows call with `runFlow` before you convert its callers.
@@ -49,6 +49,8 @@ flow that other flows call with `runFlow` before you convert its callers.
   for Android and a simulator build for iOS. A real iPhone needs an `.ipa`. If a
   simulator build is a `.app` directory, put it in a `.zip` file first:
   `ditto -c -k --keepParent MyApp.app MyApp.zip`.
+- **Read [what is not supported](#what-is-different-and-what-is-not-supported).** The
+  list shows how much of your suite can move.
 - **Add Mobilewright.** Install the packages in a new directory `mobilewright/`, at the
   root of your repository:
 
@@ -60,8 +62,9 @@ npm install --save-dev mobilewright @mobilewright/test
 
 ## The flow header and the Maestro CLI in Mobilewright
 
-The part of a flow above `---`, the workspace `config.yaml` and the `maestro` options
-become settings in `mobilewright.config.ts`, test code or `mobilewright` options.
+A flow header is the part of a flow above `---`. The flow header, the workspace
+`config.yaml` and the `maestro` options have equivalents in `mobilewright.config.ts`, in
+test code and in the `mobilewright` options.
 
 | Maestro | Mobilewright |
 | --- | --- |
@@ -123,22 +126,28 @@ A Maestro command finds its element with a selector. In Mobilewright, you make a
 | --- | --- |
 | `tapOn: "Sign in"` or `text: "Sign in"` | `screen.getByText('Sign in')`. For a button, `screen.getByRole('button', { name: 'Sign in' })` is more specific. |
 | `text: ".*Continue.*"` | `screen.getByText('Continue', { exact: false })` or `screen.getByText(/Continue/)` |
+| `tapOn: "Username"` on a text field | `screen.getByLabel('Username')` or `screen.getByPlaceholder('Username')`. Maestro `text` also matches the label and the hint of a field. |
 | `id: login_button` | `screen.getByTestId('login_button')` |
-| `id: ".*login.*"` | Not supported. `getByTestId()` matches the full id, or the part after `:id/` on Android. |
+| `id: ".*login.*"` | Not supported. `getByTestId()` matches the full test id, or the part after `:id/` on Android. |
 | `index: 2` | `locator.nth(2)`. Also `locator.first()` and `locator.last()`. |
 | `point: "50%,50%"` | `await screen.tap(x, y)`. Calculate `x` and `y` from `await device.screenSize()`. |
 | `enabled`, `checked`, `focused`, `selected` in an assertion | `toBeEnabled()`, `toBeDisabled()`, `toBeChecked()`, `toBeFocused()`, `toBeSelected()` |
-| `childOf: { id: basket }` | `screen.getByTestId('basket').getByText('Delete')`. The chained locator finds descendants at each depth. |
+| `childOf: { id: basket }` | `screen.getByTestId('basket').getByText('Delete')`. The chained locator finds descendants at any depth. |
 | `containsChild`, `containsDescendants` | `locator.filter({ has: screen.getByText('Order 12345') })` or `locator.filter({ hasText: 'Order 12345' })` |
 | `above`, `below`, `leftOf`, `rightOf` | Not supported. Use a test id or a role, or chain from a container that holds the two elements. |
 | `traits: text`, `long-text`, `square` | Not supported. |
+| `width`, `height`, `tolerance` | Not supported. |
 | `css:` (web flows) | Not supported for websites. For a web view in an app, see [WebViews](./webviews.md). |
 
 Maestro reads `text` as a regular expression that must match the full text.
 `getByText('Sign in')` matches the full text exactly, so text with regular expression
-characters, such as `$9.99`, needs no escape. On Android and on iOS, `getByText()`
-reads the label when the element has no text. The [Locators](./locators.md) page tells
-which native property each locator reads.
+characters, such as `$9.99`, needs no escape. Maestro ignores case
+([source](https://github.com/mobile-dev-inc/maestro/blob/main/maestro-orchestra/src/main/java/maestro/orchestra/Orchestra.kt)).
+`getByText()` with a string does not. Use the case that the app shows, or a regular
+expression such as `/sign in/i`.
+
+On Android and on iOS, `getByText()` reads the label when the element has no text. The
+[Locators](./locators.md) page lists the native property that each locator reads.
 
 ## Maestro commands in Mobilewright
 
@@ -147,29 +156,29 @@ which native property each locator reads.
 | `launchApp` | Not necessary at the start of a test. The test runner stops the app and launches it again before each test. In the middle of a test: `await device.terminateApp(bundleId)`, then `await device.launchApp(bundleId)`. |
 | `launchApp` with `stopApp: false` | `await device.launchApp(bundleId)`. `launchApp()` does not stop an app that is running. |
 | `launchApp` with `clearState: true` | Set `autoAppLaunch: false`. Then, in `test.beforeEach`, call `await app.clearData()` and `await device.launchApp(app.bundleId)`. See [Fixtures](../test/fixtures.md). |
-| `launchApp` with `arguments` | `appLaunchOptions: { args: { featureX: 'on' } }` in the config, or `device.launchApp(id, { args: { featureX: 'on' } })`. All values are strings. See [Launch arguments](./launch-arguments.md). |
+| `launchApp` with `arguments` | `use.appLaunchOptions: { args: { featureX: 'on' } }` in the config, or `device.launchApp(id, { args: { featureX: 'on' } })`. All values are strings. See [Launch arguments](./launch-arguments.md). |
 | `launchApp` with `permissions`, `setPermissions` | Not supported. See [Permissions](#permissions). |
 | `stopApp`, `killApp` | `await device.terminateApp(bundleId)`. Mobilewright has no separate command for the system-initiated process death of `killApp` on Android. |
 | `clearState` | `await app.clearData()`, or `await device.clearAppData(bundleId)` for a different app. Clearing the data stops the app. |
 | `clearKeychain` | Not supported. |
 | `tapOn` | `await locator.tap()` |
 | `tapOn` with `repeat: 3` | A `for` loop that calls `await locator.tap()` |
-| `tapOn` with `retryTapIfNoChange` or `waitToSettleTimeoutMs` | Delete the option. `tap()` waits until the element is visible, enabled and stable. See [Auto-waiting](./auto-waiting.md). |
-| `doubleTapOn`, `longPressOn` | `await locator.doubleTap()`, `await locator.longPress()` |
+| `tapOn` with `retryTapIfNoChange` or `waitToSettleTimeoutMs` | Delete the option. Mobilewright does not tap again. Before the tap, `tap()` waits until the element is visible, enabled and stable. See [Auto-waiting](./auto-waiting.md). |
+| `doubleTapOn`, `longPressOn` | `await locator.doubleTap()`, `await locator.longPress()`. A Maestro long press is 3 seconds. To keep that duration, use `longPress({ duration: 3_000 })`. |
 | `tapOn` a field, then `inputText: "ana"` | `await locator.fill('ana')`. `fill()` taps the field and replaces its text. For a secret, use `fill(value, { mask: true })`. See [Actions](./actions.md). |
 | `inputRandomEmail`, `inputRandomText` and the other `inputRandom` commands | Make the value in TypeScript, then `fill()` it. |
 | `eraseText` | `await locator.clear()` |
 | `eraseText: 10` | Not supported. Fill the full value that the field must have. |
 | `copyTextFrom`, then `${maestro.copiedText}` | `const text = await locator.getText();` |
-| `pasteText`, `setClipboard` | Not supported. Mobilewright does not read or write the clipboard. Use `fill()`. |
+| `setClipboard`, then `pasteText` | A `const`, then `await locator.fill(value)`. The Maestro clipboard is a variable in Maestro, not the clipboard of the device. |
 | `assertVisible` | `await expect(locator).toBeVisible()` |
 | `assertNotVisible` | `await expect(locator).toBeHidden()` |
-| `assertTrue: ${...}` | `expect(value).toBe(true)`, or a more specific matcher. See [Assertions](./assertions.md). |
+| `assertTrue: ${...}` | `expect(value).toBeTruthy()`, or a more specific matcher. See [Assertions](./assertions.md). |
 | `extendedWaitUntil` with `visible` | `await expect(locator).toBeVisible({ timeout: 30_000 })` |
 | `extendedWaitUntil` with `notVisible` | `await expect(locator).toBeHidden({ timeout: 30_000 })` |
 | `waitForAnimationToEnd` | Usually not necessary. An action waits until the bounds of its element do not change. To stop system animations, set `use.animations: 'off'` in the config. |
 | `scroll` | `await screen.swipe('up')` |
-| `scrollUntilVisible` | `await locator.scrollIntoViewIfNeeded()`. Maestro names the scroll direction, and Mobilewright names the swipe direction: `direction: DOWN` is `{ direction: 'up' }`, the default. |
+| `scrollUntilVisible` | `await locator.scrollIntoViewIfNeeded()`. Maestro names the scroll direction, and Mobilewright names the swipe direction: `direction: DOWN` is `{ direction: 'up' }`, the default. `LEFT` and `RIGHT` are not supported. The limit is `maxSwipes` (10 by default), not a timeout. |
 | `swipe` with `direction: LEFT` | `await screen.swipe('left')` |
 | `swipe` with `from:` and `direction:` | `await locator.swipe({ direction: 'left' })` |
 | `swipe` with `start:` and `end:` | `await screen.swipe('left', { startX, startY, distance, duration })`, or `await screen.gesture()` for a path |
@@ -189,12 +198,12 @@ which native property each locator reads.
 | `assertWithAI`, `assertNoDefectsWithAI`, `extractTextWithAI` | Not supported. Write an `expect()` on a locator. |
 | `runFlow: login.yaml` | A TypeScript function that you import, or a [fixture](../test/fixtures.md). See [the example below](#subflows-conditions-and-loops). |
 | `runFlow` with `when: visible:` | `if (await locator.isVisible({ timeout: 2_000 })) { ... }` |
-| `runFlow` with `when: platform: iOS` | `if (platform === 'ios') { ... }`, with the `platform` fixture. The fixture has a value only when `platform` is in `use`, as in the config above. |
+| `runFlow` with `when: platform: iOS` | `if (platform === 'ios') { ... }`, with the `platform` fixture. The fixture has a value only when `platform` is in `use`, as in the [config for two platforms](#the-flow-header-and-the-maestro-cli-in-mobilewright). |
 | `optional: true` on a command | `if (await locator.isVisible({ timeout: 2_000 })) { await locator.tap(); }` |
 | `label:` on a command | `await test.step('Confirm the purchase', async () => { ... })` |
 | `repeat` with `times:` | A `for` loop |
 | `repeat` with `while: visible:` | `while (await locator.isVisible()) { ... }` |
-| `retry` | `npx mobilewright test --retries 2` runs the full test again. See [Retries](../test/retries.md). There is no retry for one block. |
+| `retry` | `npx mobilewright test --retries 2` runs a failed test again, a maximum of two times. See [Retries](../test/retries.md). There is no retry for one block. |
 | `evalScript`, `runScript`, `output.*` | TypeScript in the test file: variables, imports and `fetch()` |
 
 ### Subflows, conditions and loops
@@ -262,7 +271,7 @@ test('profile shows the name', async ({ screen }) => {
 ### Permissions
 
 By default, Maestro grants all permissions when `launchApp` runs, so a flow does not
-see a permission prompt. Mobilewright does not grant or deny permissions. The app
+answer permission prompts. Mobilewright does not grant or deny permissions. The app
 shows the prompt, and the test answers it:
 
 ```ts
@@ -273,7 +282,8 @@ test.beforeEach(async ({ screen }) => {
 
 The handler acts only while an action or an `expect()` runs. To deny a permission, call
 `dialog.dismiss()`. To get the prompt again in a later run, clear the data of the app
-with `app.clearData()`. See [Dialogs](./dialogs.md).
+with `app.clearData()`. This does not work on real iOS devices. See
+[Dialogs](./dialogs.md).
 
 ## The same flow in Maestro and in Mobilewright
 
@@ -342,19 +352,20 @@ These are the differences:
   seconds by default in Mobilewright. To change the two timeouts, set
   `expect.timeout` and `use.actionTimeout` in the config. See
   [Timeouts](../test/timeouts.md).
-- Milliways has no accessibility identifiers, so this test uses labels and text. If
-  your app has identifiers, use `getByTestId()`.
+- Milliways has no test ids, so this test uses labels and text. If your app has test
+  ids, use `getByTestId()`.
 
 ## Real iOS devices
 
-Maestro runs iOS flows on simulators. Its README says that flows run on "any emulator,
-simulator, browser, or physical Android device" and that
-["Physical iOS devices are not yet supported"](https://github.com/mobile-dev-inc/maestro#readme).
+Maestro runs iOS flows on simulators. Its
+[README](https://github.com/mobile-dev-inc/maestro#readme) says that flows run on "any
+emulator, simulator, browser, or physical Android device" and that "Physical iOS devices
+are not yet supported".
 Some device clouds run Maestro flows on real iPhones with their own tools, for example
 [BrowserStack](https://www.browserstack.com/docs/app-automate/maestro).
 
-Mobilewright runs the same test on an iOS simulator and on a real iPhone. For an
-iPhone that is connected to your Mac:
+Mobilewright runs the same test on an iOS simulator and on a real iPhone. To run a test
+on an iPhone that is connected to your Mac, do these steps:
 
 1. Find the id of the iPhone with `npx mobilewright devices`.
 2. Install the device agent on the iPhone. You need a development provisioning profile
@@ -365,8 +376,8 @@ iPhone that is connected to your Mac:
    npx mobilewright install --device <device-id> --provisioning-profile /path/to/profile.mobileprovision
    ```
 
-3. In the config, set `deviceType: 'real'` and install an `.ipa` that is signed for the
-   iPhone:
+3. In the config, set `deviceType: 'real'`. Set `installApps` to an `.ipa` that is
+   signed for the iPhone:
 
    ```ts
    use: {
@@ -377,7 +388,7 @@ iPhone that is connected to your Mac:
    ```
 
 For the signing requirements, see
-[mobilecli](https://github.com/mobile-next/mobilecli). Real iPhones in a device cloud
+[iOS Real Devices in the mobilecli README](https://github.com/mobile-next/mobilecli#ios-real-devices). Real iPhones in a device cloud
 do not need these steps. See the next section.
 
 ## Cloud providers
@@ -396,7 +407,7 @@ the device selection change.
 
 ## What is different, and what is not supported
 
-Read this list before you start. It shows how much of your suite can move.
+This list shows how much of your suite can move.
 
 - **No YAML.** Mobilewright tests are TypeScript or JavaScript. A person who edits
   flows today must be able to edit a TypeScript file.
@@ -405,13 +416,12 @@ Read this list before you start. It shows how much of your suite can move.
 - **No permission control.** There is no equivalent of `permissions:` and
   `setPermissions`. The test answers each prompt. See [Permissions](#permissions).
 - **No positional selectors and no traits.** There is no `above`, `below`, `leftOf`,
-  `rightOf` or `traits`. An id is not a regular expression.
+  `rightOf` or `traits`. A test id is not a regular expression.
 - **`tap()` does not scroll to the element.** Call `scrollIntoViewIfNeeded()` before
   you tap an element that is not on the screen.
 - **No text input without a field.** `inputText` types on the keyboard, in the field
   that has the focus. `fill()` needs a locator, and it replaces the text. There is no
   command that erases a number of characters.
-- **No clipboard.** There is no equivalent of `setClipboard` and `pasteText`.
 - **No screenshot comparison.** There is no equivalent of `assertScreenshot`. You can
   make screenshots, but you cannot compare them with a baseline.
 - **No AI assertions.** There is no equivalent of `assertWithAI`,
@@ -423,7 +433,8 @@ Read this list before you start. It shows how much of your suite can move.
 - **Mobilewright does not start a device.** There is no equivalent of
   `maestro start-device`.
 
-If a flow needs a feature in this list, keep that flow in Maestro and
+If a flow needs something that this list says is not supported, keep that flow in
+Maestro and
 [open an issue](https://github.com/mobile-next/mobilewright/issues).
 
 ## Next steps
