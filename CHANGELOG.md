@@ -1,4 +1,4 @@
-## [1.6.0] (2026-12-28)
+## [1.6.0] (2026-12-29)
 * Feat: network interception. `device.route()` lets a test decide what the app's HTTP and HTTPS requests get back, on iOS and Android, with the API of Playwright's `route()`. It needs no proxy, no certificate and no change to the app, only a debug build that uses `URLSession` or OkHttp. Mobile Next cloud devices do not support it yet. See the [Network Interception guide](https://mobilewright.dev/docs/guides/network-interception) ([#568](https://github.com/mobile-next/mobilewright/pull/568)), requested by [@rakeshkarkare](https://github.com/rakeshkarkare)
 * Feat: mock a response with `route.fulfill()`, from JSON, text or a file, with any status and headers. Test an empty list, a sold-out item or a server error without a special backend ([#568](https://github.com/mobile-next/mobilewright/pull/568))
 * Feat: change a real response with `route.fetch()` and `route.fulfill({ response })`, for example the real menu with one dish sold out ([#569](https://github.com/mobile-next/mobilewright/pull/569))
