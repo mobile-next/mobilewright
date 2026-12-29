@@ -165,7 +165,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `copyTextFrom` or `setClipboard`, then `pasteText` | A `const` with the text, then `await field.fill(text)`. The Maestro clipboard is a variable in Maestro, not the clipboard of the device. |
 | `assertVisible` | `await expect(locator).toBeVisible()` |
 | `assertVisible` with `id` and `text` | `await expect(screen.getByTestId('id')).toHaveText('text')`. `toHaveText()` and `getText()` read the text, then the label, then the value, as `getByText()` does. |
-| `assertVisible` with `enabled`, `checked`, `focused` or `selected` | `await expect(locator).toBeVisible()`, then `toBeEnabled()` or `toBeDisabled()`, `toBeChecked()`, `toBeFocused()` or `toBeSelected()` on the same locator. The state assertions alone also pass on a hidden element. |
+| `assertVisible` with `enabled`, `checked`, `focused` or `selected` | `await expect(locator).toBeVisible()`, then `toBeEnabled()` or `toBeDisabled()`, `toBeChecked()`, `toBeFocused()` or `toBeSelected()` on the same locator. For `checked: false`, `focused: false` or `selected: false`, use `.not`, for example `await expect(locator).not.toBeChecked()`. The state assertions alone also pass on a hidden element. |
 | `assertNotVisible` | `await expect(locator).toBeHidden()` |
 | `assertTrue: ${expression}` | `expect(expression).toBeTruthy()`. For a comparison such as `${maestro.copiedText == '1'}`, use `expect(text).toBe('1')`: the error then shows the two values. |
 | `extendedWaitUntil` with `visible` and `timeout` | `await expect(locator).toBeVisible({ timeout: 10_000 })` |
@@ -297,7 +297,7 @@ Do this only when the user says the Mobilewright version is stable.
 
 1. List each Maestro flow next to its Mobilewright test. If a flow has no Mobilewright test, stop and tell the user.
 2. Check that each Mobilewright test in the list ran and passed in CI, on each platform the flow runs on. A skipped test doesn't count. If one didn't run and pass, stop and tell the user.
-3. Look in each Mobilewright test for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
+3. Look in each Mobilewright test, and in the helpers, fixtures and hooks that it uses, for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
 4. Delete the other flows.
 5. Delete subflows and scripts that no other flow uses. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`.
 6. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
