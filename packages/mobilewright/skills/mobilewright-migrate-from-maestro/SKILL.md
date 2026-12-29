@@ -142,7 +142,9 @@ The test runner connects the device and launches the app, so the test has no `la
 
 | Maestro | Mobilewright |
 | --- | --- |
-| `launchApp` as the first command | Delete it. `autoAppLaunch` stops the app and starts it again before each test. Also delete a `launchApp` at the start of a subflow, if each flow calls that subflow first. |
+| `launchApp` as the first command, for the app in the flow header and without options | Delete it. `autoAppLaunch` stops the app and starts it again before each test. Also delete such a `launchApp` at the start of a subflow, if each flow calls that subflow first. |
+| `launchApp` as the first command, with options such as `arguments`, `clearState` or `stopApp: false` | Keep the launch, and convert it with the row for that option. Set `autoAppLaunch: false` for the file with `test.use()`, so that the app starts only once. If every flow has the same `arguments`, use `appLaunchOptions` in the config (section 3). |
+| `launchApp` with a different `appId` | `await device.launchApp('com.example.other')`, with the id from the flow. `autoAppLaunch` starts only the app in the config's `bundleId`. To restart the other app, call `terminateAppIfRunning(device, 'com.example.other')` first. |
 | `launchApp` later in the flow | `await terminateAppIfRunning(device, app.bundleId); await device.launchApp(app.bundleId);`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app isn't running. |
 | `launchApp` with `stopApp: false` | `await device.launchApp(app.bundleId)`. It brings the running app to the front. |
 | `launchApp` with `clearState: true` as the first command | Set `autoAppLaunch: false` for the file with `test.use()`. In `test.beforeEach`, call `await app.clearData(); await device.launchApp(app.bundleId);`. |
@@ -295,10 +297,10 @@ Add a separate CI job for the Mobilewright tests, in the CI system the Maestro j
 
 Do this only when the user says the Mobilewright version is stable.
 
-1. List each Maestro flow next to its Mobilewright test. If a flow has no Mobilewright test, stop and tell the user.
+1. List each Maestro flow that the user asked to delete, next to its Mobilewright test. If one of these flows has no Mobilewright test, stop and tell the user. Leave all other flows in place.
 2. Check that each Mobilewright test in the list ran and passed in CI, on each platform the flow runs on. A skipped test doesn't count. If one didn't run and pass, stop and tell the user.
 3. Look in each Mobilewright test, and in the helpers, fixtures and hooks that it uses, for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
-4. Delete the other flows.
+4. Delete the flows in the list that have no gap, or whose gap the user accepts.
 5. Delete subflows and scripts that no other flow uses. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`.
 6. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
 
