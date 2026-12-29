@@ -176,21 +176,63 @@ This test asserts on the text `Welcome`, which almost certainly is not on your a
 
 ## Choosing a device and installing your app
 
-Edit `bundleId` to your app's bundle identifier and `deviceName` to match the device you want. Add `installApps` to install a build before the test runs:
+Set `bundleId` to your app's bundle identifier. To choose a device, add `deviceName` and `deviceType`. To install a build before the test runs, add `installApps`. This example adds the three options to the generated config, and installs a simulator build on an iPhone simulator:
 
 ```typescript
 import { defineConfig } from 'mobilewright';
 
 export default defineConfig({
-  platform: 'ios',
-  bundleId: 'com.example.myapp',
-  deviceName: /iPhone 16/,
-  installApps: './builds/myapp.ipa',
-  timeout: 30_000,
+  testDir: "./tests",
+  platform: "ios",
+  bundleId: "com.example.myapp",
+  deviceName: /iPhone 17/,
+  deviceType: "simulator",
+  installApps: "./builds/MyApp.zip",
+  reporter: [['html', { open: 'never' }]],
 });
 ```
 
-`installApps` takes a path to an `.ipa` or `.apk` and installs it on the device before launching. If your app is already installed, leave it out and set `bundleId` only. [Configuration](../test/configuration.md) documents every option.
+`installApps` takes one path or an array of paths. Mobilewright installs each file on the device before the app launches. A relative path starts from the directory of the config file. If your app is already installed, leave `installApps` out and set only `bundleId`. [Configuration](../test/configuration.md) documents every option.
+
+### Use the file type that your device accepts
+
+On a local device, the file type depends on the device:
+
+| Device | File |
+| --- | --- |
+| iOS simulator | A `.zip` file that contains the `.app` bundle |
+| Real iPhone or iPad | An `.ipa` file |
+| Android emulator or real device | An `.apk` file |
+
+Any other file type fails before the install starts. For example, an `.ipa` file on a simulator fails with an error that says `requires a .zip of the .app bundle`. An `.app` directory also fails, so put the directory in a `.zip` file first. A local device needs a file on your machine: a URL fails with `App file not found`.
+
+Cloud providers have their own rules. Some providers also accept a URL or the ID of an uploaded file. Read the page for your provider under [Cloud Providers](../cloud-providers/index.md).
+
+### Build your app for an iOS simulator
+
+Run these commands in the directory of your Xcode project. Replace `MyApp` with the name of your scheme. If the name of the `.app` bundle is different, use that name in the `zip` command:
+
+```bash
+xcodebuild -scheme MyApp -configuration Debug \
+  -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath build build
+cd build/Build/Products/Debug-iphonesimulator
+zip -r MyApp.zip MyApp.app
+```
+
+If your app builds from a workspace, add `-workspace MyApp.xcworkspace` to the `xcodebuild` command.
+
+The commands write `build/Build/Products/Debug-iphonesimulator/MyApp.zip` in the directory of your Xcode project. Set `installApps` to the path of this file.
+
+### Build your app for Android
+
+Run this command in the directory of your Android project:
+
+```bash
+./gradlew assembleDebug
+```
+
+If the app module is named `app`, Gradle writes the file to `app/build/outputs/apk/debug/app-debug.apk`. Set `platform: 'android'`, and set `installApps` to the path of the `.apk` file.
 
 ## Running tests
 

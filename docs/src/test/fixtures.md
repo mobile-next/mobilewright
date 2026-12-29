@@ -70,7 +70,7 @@ You can override the following settings per-test or per-project, in addition to 
 | `deviceId` | `string` | Specific device ID |
 | `deviceName` | `RegExp` | Device name pattern |
 | `bundleId` | `string` | App bundle identifier |
-| `installApps` | `string \| string[]` | App paths (APK/IPA) to install before launching |
+| `installApps` | `string \| string[]` | Paths of the app files to install before launching. On a local device: a `.zip` of the `.app` for an iOS simulator, an `.ipa` for a real iPhone or iPad, an `.apk` for Android. See [the file type that your device accepts](../getting-started/intro.md#use-the-file-type-that-your-device-accepts) |
 | `autoAppLaunch` | `boolean` | Automatically launch the app after connecting. Default: `true` |
 | `animations` | `'on' \| 'off'` | Toggle system animations on the device for stable screenshots (set under `use`). If omitted, then no change — the device is left as-is. |
 | `appLaunchOptions` | `{ args?, env? }` | Arguments and environment the app is launched with (set under `use`). See [Launch Arguments and Environment](../guides/launch-arguments.md) |

@@ -28,7 +28,10 @@ export interface MobilewrightUseOptions {
   osVersion?: string;
   /** App bundle ID for this project. */
   bundleId?: string;
-  /** App paths (APK/IPA) to install for this project. Overrides top-level installApps. */
+  /**
+   * Paths of the app files to install for this project. Overrides top-level installApps.
+   * On a local device: a .zip of the .app for an iOS simulator, an .ipa for a real iPhone or iPad, an .apk for Android.
+   */
   installApps?: string | string[];
   /** System animations on the device: 'on' or 'off'. If omitted, the device is left unchanged. */
   animations?: 'on' | 'off';
@@ -103,7 +106,10 @@ export interface MobilewrightConfig {
   osVersion?: string;
   /** Default app bundle ID. */
   bundleId?: string;
-  /** App paths (APK/IPA) to install on the device before launching. */
+  /**
+   * Paths of the app files to install on the device before launching.
+   * On a local device: a .zip of the .app for an iOS simulator, an .ipa for a real iPhone or iPad, an .apk for Android.
+   */
   installApps?: string | string[];
   /** Terminate and launch the app (bundleId) before each test. Default: true. */
   autoAppLaunch?: boolean;

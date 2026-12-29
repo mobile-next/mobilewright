@@ -80,7 +80,7 @@ export default defineConfig({
 });
 ```
 
-For Android, set `platform: 'android'` and change or remove `deviceName`. You can also select a specific device with `deviceId`. The app must already be installed, or you can add `installApps` with the path to a compatible build, such as an Android `.apk` or a real-device iOS `.ipa`.
+For Android, set `platform: 'android'` and change or remove `deviceName`. You can also select a specific device with `deviceId`. The app must already be installed, or you can add `installApps` with the path to a compatible build, such as an `.apk` for Android, an `.ipa` for a real iPhone or iPad, or a `.zip` of the `.app` bundle for an iOS simulator.
 
 ### Write a test
 
