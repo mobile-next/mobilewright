@@ -38,6 +38,7 @@ const sidebars = {
         'guides/auto-waiting',
         'guides/best-practices',
         'guides/codegen',
+        'guides/coding-agents',
         'guides/deep-links',
         'guides/dialogs',
         'guides/docker',
