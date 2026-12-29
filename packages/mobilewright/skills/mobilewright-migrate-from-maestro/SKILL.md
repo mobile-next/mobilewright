@@ -297,11 +297,11 @@ Add a separate CI job for the Mobilewright tests, in the CI system the Maestro j
 
 Do this only when the user says the Mobilewright version is stable.
 
-1. List each Maestro flow that the user asked to delete, next to its Mobilewright test. If one of these flows has no Mobilewright test, stop and tell the user. Leave all other flows in place.
+1. List each Maestro flow that the user asked to delete, next to its Mobilewright test. If one of these flows has no Mobilewright test, stop and tell the user. Leave all other flows in place, except the unused subflows of step 5.
 2. Check that each Mobilewright test in the list ran and passed in CI, on each platform the flow runs on. A skipped test doesn't count. If one didn't run and pass, stop and tell the user.
 3. Look in each Mobilewright test, and in the helpers, fixtures and hooks that it uses, for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
 4. Delete the flows in the list that have no gap, or whose gap the user accepts.
-5. Delete subflows and scripts that no other flow uses. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`.
+5. Find the subflows and scripts that only the deleted flows used. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`, and in `config.yaml`, the CI configuration and the package scripts, because a subflow can also run on its own. Delete a file only if nothing else uses it, and list it in the report. If you aren't sure, keep the file and ask the user.
 6. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
 
 After the last flow, the user can remove the Maestro job from CI. Do that only when asked.
