@@ -7,6 +7,21 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.6.0] (2026-12-29)
+* Feat: network interception. `device.route()` lets a test decide what the app's HTTP and HTTPS requests get back, on iOS and Android, with the API of Playwright's `route()`. It needs no proxy, no certificate and no change to the app, only a debug build that uses `URLSession` or OkHttp. Mobile Next cloud devices do not support it yet. See the [Network Interception guide](https://mobilewright.dev/docs/guides/network-interception) ([#568](https://github.com/mobile-next/mobilewright/pull/568)), requested by [@rakeshkarkare](https://github.com/rakeshkarkare)
+* Feat: mock a response with `route.fulfill()`, from JSON, text or a file, with any status and headers. Test an empty list, a sold-out item or a server error without a special backend ([#568](https://github.com/mobile-next/mobilewright/pull/568))
+* Feat: change a real response with `route.fetch()` and `route.fulfill({ response })`, for example the real menu with one dish sold out ([#569](https://github.com/mobile-next/mobilewright/pull/569))
+* Feat: test how the app handles a lost connection, or on iOS also a timeout, with `route.abort()`. With `{ times: 1 }` only the first request fails, so a test can check that the app tries again ([#568](https://github.com/mobile-next/mobilewright/pull/568))
+* Feat: change a request before it is sent, its URL, method, headers or body, with `route.continue()`, or hand it to the next route with `route.fallback()` ([#568](https://github.com/mobile-next/mobilewright/pull/568))
+* Feat: check what the app sends. `route.request()` has the URL, method, headers and body of each request ([#568](https://github.com/mobile-next/mobilewright/pull/568))
+* Feat: choose requests with a glob, a regular expression, a function or a `URLPattern`. Routes end with the test, and `device.unroute()` and `device.unrouteAll()` remove them earlier ([#568](https://github.com/mobile-next/mobilewright/pull/568), [#569](https://github.com/mobile-next/mobilewright/pull/569))
+* Feat(iOS): `use.animations` works on simulators, where it did nothing before. It applies to the app in front when Mobilewright connects, until that app exits ([mobilecli#765](https://github.com/mobile-next/mobilecli/pull/765))
+* Fix(Android): accessibility services such as TalkBack keep running while a test runs ([mobilecli#771](https://github.com/mobile-next/mobilecli/pull/771)), thanks to [@YichengQiao](https://github.com/YichengQiao)
+* Fix(Android): `getByWebView().page()` works for a web page with a title, and with two web views on the screen `.nth(1)` is the second one ([mobilecli#739](https://github.com/mobile-next/mobilecli/pull/739)), thanks to [@a1573595](https://github.com/a1573595)
+* Fix(Android): reading the screen no longer fails on emulators with a debuggable system image when an element disappears meanwhile ([mobilecli#770](https://github.com/mobile-next/mobilecli/pull/770)), thanks to [@YichengQiao](https://github.com/YichengQiao)
+* Fix(Android): emulators in `ANDROID_AVD_HOME` are found when it is set ([mobilecli#775](https://github.com/mobile-next/mobilecli/pull/775)), thanks to [@YichengQiao](https://github.com/YichengQiao)
+* Chore: upgrade mobilecli to 1.0.32 ([#580](https://github.com/mobile-next/mobilewright/pull/580), [#583](https://github.com/mobile-next/mobilewright/pull/583))
+
 ## [1.5.0] (2026-12-26)
 * Feat: pass launch arguments and environment variables to the app, with `device.launchApp(id, { args, env })` or `use.appLaunchOptions`. `env` is iOS only ([#505](https://github.com/mobile-next/mobilewright/pull/505))
 * Feat: Mobile Next cloud devices apply `use.animations`, and uninstalling an app that is not installed does nothing, as on local devices ([#518](https://github.com/mobile-next/mobilewright/pull/518))
