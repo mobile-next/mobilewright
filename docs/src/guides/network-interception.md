@@ -180,6 +180,8 @@ If the test has not launched an app, `device.route()` tries the app in front. Wh
 
 `device.installApp()` leaves interception on. If it replaces the app that is being intercepted, launch the app again: the routes apply to the new one. A test that ends without that launch fails.
 
+When `device.launchApp()` fails, nothing is intercepted until another launch works. A test that catches the error and ends without one fails, because the app may be running and use the real server. If a test expects a launch to fail, call `await device.unrouteAll()` before it.
+
 An app that is started by `device.openUrl()` is not intercepted. `openUrl()` throws when there are routes and no launched app. Launch the app first, then open the URL.
 
 ## Remove routes
@@ -214,6 +216,8 @@ The test also fails when interception stops by itself, for example because the a
 - Answer within 60 seconds. After that the request goes to the real server. The time starts again when a `route.fetch()` ends, and after a `fetch()` the request fails with a network error instead, so that it is not sent twice.
 - When more than 256 requests are waiting at once, the ones after that go to the real server.
 - A body in `fulfill()`, `continue()` or `fetch()`, and a response that `fetch()` returns, can have up to 4 MB. A larger one throws.
-- Request bodies over 256 KB can't be read. `postData()` throws on iOS and returns `null` on Android.
+- Request bodies over 256 KB, and streams of unknown length, can't be read. `postData()` throws on iOS and returns `null` on Android. They still reach the server unchanged.
+- On Android, the `content-type` of such a body can only be changed together with the body.
+- On iOS, `URLSession.invalidateAndCancel()` does not cancel the requests of the session that are intercepted. Cancelling a request does.
 - While a request is being handled, Mobilewright uses most of the connection to the device. Avoid running several device actions at the same time with `Promise.all()`.
 - HAR files, `waitForRequest()`, `waitForResponse()`, and the `maxRedirects`, `maxRetries` and `signal` options of `route.fetch()` are not supported.

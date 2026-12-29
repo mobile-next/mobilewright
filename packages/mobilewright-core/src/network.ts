@@ -100,7 +100,7 @@ function isParsable(json: string): boolean {
 
 /** A request the app made. */
 export class Request {
-  private readonly overrides: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer } = {};
+  private overrides: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer } = {};
 
   /** @internal */
   constructor(private readonly paused: PausedRequest) {}
@@ -129,7 +129,7 @@ export class Request {
       return this.overrides.body;
     }
     if (this.paused.bodyTruncated) {
-      throw new Error(`The body of ${this.method()} ${this.url()} is too large to read`);
+      throw new Error(`The body of ${this.method()} ${this.url()} is too large to read, or a stream of unknown length`);
     }
     return this.paused.body;
   }
@@ -184,27 +184,34 @@ export class Request {
     }
   }
 
-  /** @internal */
-  _override({ url, method, headers, postData }: RequestOverrides): void {
+  /** Returns a function that takes the changes back. @internal */
+  _override({ url, method, headers, postData }: RequestOverrides): () => void {
+    const before = this.overrides;
+    // all of the changes or, when one of them throws, none
+    const next = { ...before };
     if (url) {
       if (new URL(url).protocol !== new URL(this.paused.url).protocol) {
         throw new Error('New URL must have same protocol as overridden URL');
       }
-      this.overrides.url = url;
+      next.url = url;
     }
     if (method) {
-      this.overrides.method = method;
+      next.method = method;
     }
     if (headers) {
-      this.overrides.headers = headers;
+      next.headers = headers;
     }
     if (Buffer.isBuffer(postData)) {
-      this.overrides.body = postData;
+      next.body = postData;
     } else if (typeof postData === 'string') {
-      this.overrides.body = Buffer.from(postData, 'utf-8');
+      next.body = Buffer.from(postData, 'utf-8');
     } else if (postData) {
-      this.overrides.body = Buffer.from(JSON.stringify(postData), 'utf-8');
+      next.body = Buffer.from(JSON.stringify(postData), 'utf-8');
     }
+    this.overrides = next;
+    return () => {
+      this.overrides = before;
+    };
   }
 
   /** What to replace in the app's request. @internal */
@@ -347,8 +354,14 @@ export class Route {
   /** Send the request to the server, optionally with changes. Other handlers do not see it. */
   continue(options: RequestOverrides = {}): Promise<void> {
     return this.answer(async () => {
-      this._request._override(options);
-      await this._session.continue(this.id, this._request._changes());
+      const undo = this._request._override(options);
+      try {
+        await this._session.continue(this.id, this._request._changes());
+      } catch (error) {
+        // the next handler, or another answer, starts from what was there before
+        undo();
+        throw error;
+      }
     });
   }
 
@@ -362,6 +375,8 @@ export class Route {
       this.giveBack(finish, wasIdle);
       throw error;
     }
+    // an answer that failed before this is replaced by it
+    this.lastAnswer = undefined;
     finish(false);
   }
 
@@ -512,7 +527,7 @@ async function toResponse(options: FulfillOptions, requestMethod: string): Promi
   }
   if (bytes && bytes.length > 0) {
     headers['content-length'] = String(bytes.length);
-  } else if (bytes) {
+  } else {
     delete headers['content-length'];
     delete headers['content-encoding'];
   }
@@ -598,6 +613,8 @@ export class Network {
   private queue: Promise<unknown> = Promise.resolve();
   /** Why routes have no app to apply to and wait for a launch. Fails the test if there is none. */
   private waitReason: string | undefined;
+  /** The app that could not be stopped, and the `waitReason` that came from it. */
+  private failedStop: { bundleId: string; reason: string } | undefined;
   /** An error no test runner took, for the next call that can throw it. */
   private unreportedError: Error | undefined;
   /** Errors of sessions that were lost, which their unanswered requests fail with too. */
@@ -605,7 +622,7 @@ export class Network {
   /** Until when a loss of interception is taken for the result of device.installApp(). */
   private installEffectUntil = 0;
   /** Counts connections, because a handler may outlive the test it belongs to. */
-  private connection = 0;
+  connection = 0;
 
   constructor(private readonly driver: MobilewrightDriver) {}
 
@@ -671,10 +688,33 @@ export class Network {
     await this.inTurn(() => this.turnOn());
   }
 
+  /**
+   * The app may be running all the same, or come to the front later. Its requests would reach the real server
+   * unnoticed, so the routes wait for a launch that works. `connection` is the one the launch began in.
+   */
+  launchFailed(bundleId: string, error: unknown, connection: number): void {
+    // a launch that outlived its test, or was overtaken by another one
+    if (connection !== this.connection || this.bundleId !== null) {
+      return;
+    }
+    if (this.hasRoutes) {
+      this.waitReason = `Launching ${bundleId} failed: ${toError(error).message}`;
+    } else {
+      // a later route() takes the app in front
+      this.bundleId = undefined;
+    }
+  }
+
   /** Runs an action that stops the app, which would otherwise count as losing it. */
   async whileStopping(bundleId: string, action: () => Promise<void>): Promise<void> {
     if (bundleId !== this.bundleId) {
-      return action();
+      const { failedStop } = this;
+      await action();
+      // stopping it failed before, and now it is stopped after all
+      if (failedStop && failedStop === this.failedStop && failedStop.bundleId === bundleId && failedStop.reason === this.waitReason) {
+        this.waitReason = undefined;
+      }
+      return;
     }
     await this.release();
     try {
@@ -684,6 +724,8 @@ export class Network {
       await this.appLaunched(bundleId).catch((attachError) => {
         debug('%s is gone: %s', bundleId, attachError);
         this.bundleId = null;
+        this.waitReason = `${bundleId} could not be intercepted again after stopping it failed: ${toError(attachError).message}`;
+        this.failedStop = { bundleId, reason: this.waitReason };
       });
       throw error;
     }
