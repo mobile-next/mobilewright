@@ -129,7 +129,7 @@ export class Request {
       return this.overrides.body;
     }
     if (this.paused.bodyTruncated) {
-      throw new Error(`The body of ${this.method()} ${this.url()} is too large to read`);
+      throw new Error(`The body of ${this.method()} ${this.url()} is too large to read, or a stream of unknown length`);
     }
     return this.paused.body;
   }
