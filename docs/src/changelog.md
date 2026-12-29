@@ -20,7 +20,7 @@ hide_table_of_contents: true
 * Fix(Android): `getByWebView().page()` works for a web page with a title, and with two web views on the screen `.nth(1)` is the second one ([mobilecli#739](https://github.com/mobile-next/mobilecli/pull/739)), thanks to [@a1573595](https://github.com/a1573595)
 * Fix(Android): reading the screen no longer fails on emulators with a debuggable system image when an element disappears meanwhile ([mobilecli#770](https://github.com/mobile-next/mobilecli/pull/770)), thanks to [@YichengQiao](https://github.com/YichengQiao)
 * Fix(Android): emulators in `ANDROID_AVD_HOME` are found when it is set ([mobilecli#775](https://github.com/mobile-next/mobilecli/pull/775)), thanks to [@YichengQiao](https://github.com/YichengQiao)
-* Chore: upgrade mobilecli to 1.0.31 ([#580](https://github.com/mobile-next/mobilewright/pull/580))
+* Chore: upgrade mobilecli to 1.0.32 ([#580](https://github.com/mobile-next/mobilewright/pull/580), [#583](https://github.com/mobile-next/mobilewright/pull/583))
 
 ## [1.5.0] (2026-12-26)
 * Feat: pass launch arguments and environment variables to the app, with `device.launchApp(id, { args, env })` or `use.appLaunchOptions`. `env` is iOS only ([#505](https://github.com/mobile-next/mobilewright/pull/505))
