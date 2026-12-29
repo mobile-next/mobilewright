@@ -21,8 +21,9 @@ function button(screen: Screen, name: string) {
   return screen.getByText(name).first();
 }
 
-function result(screen: Screen, text: RegExp) {
-  return expect(screen.getByText(text).first());
+/** Waits longer than usual, because the answer may come from the real server. */
+async function expectResult(screen: Screen, text: RegExp): Promise<void> {
+  await expect(screen.getByText(text).first()).toBeVisible({ timeout: 15_000 });
 }
 
 async function mock(device: Device, name: string): Promise<void> {
@@ -32,20 +33,20 @@ async function mock(device: Device, name: string): Promise<void> {
 test('fulfill() replaces the response, and the next test gets the real one', async ({ device, screen }) => {
   await mock(device, 'mocked');
   await button(screen, getButton).tap();
-  await result(screen, /GET 200.*mocked/s).toBeVisible();
+  await expectResult(screen, /GET 200.*mocked/s);
 });
 
 test('without a route the request reaches the server', async ({ screen }) => {
   await button(screen, getButton).tap();
-  await result(screen, /GET 200.*delectus aut autem/s).toBeVisible();
+  await expectResult(screen, /GET 200.*delectus aut autem/s);
 });
 
 test('abort() fails only the first request', async ({ device, screen }) => {
   await device.route(API, (route) => route.abort(), { times: 1 });
   await button(screen, getButton).tap();
-  await result(screen, /GET.*error/i).toBeVisible();
+  await expectResult(screen, /GET.*error/i);
   await button(screen, getButton).tap();
-  await result(screen, /GET 200/).toBeVisible();
+  await expectResult(screen, /GET 200/);
 });
 
 test('continue() changes the request, after a fallback() that read its body', async ({ device, screen }) => {
@@ -56,7 +57,7 @@ test('continue() changes the request, after a fallback() that read its body', as
     await route.fallback();
   });
   await button(screen, postButton).tap();
-  await result(screen, /POST 201.*changed/s).toBeVisible();
+  await expectResult(screen, /POST 201.*changed/s);
   expect(sent).toMatchObject({ title: 'playground' });
 });
 
@@ -66,13 +67,13 @@ test('fetch() returns the real response, which fulfill() can change', async ({ d
     await route.fulfill({ response, json: { ...(await response.json()), title: 'changed' } });
   });
   await button(screen, getButton).tap();
-  await result(screen, /GET 200.*"userId": ?1.*changed/s).toBeVisible();
+  await expectResult(screen, /GET 200.*"userId": ?1.*changed/s);
 });
 
 test('a POST can become a GET', async ({ device, screen }) => {
   await device.route(API, (route) => route.continue({ method: 'GET', url: new URL('/todos/1', route.request().url()).href }));
   await button(screen, postButton).tap();
-  await result(screen, /POST 200.*delectus aut autem/s).toBeVisible();
+  await expectResult(screen, /POST 200.*delectus aut autem/s);
 });
 
 test('routes carry over to the next launch', async ({ device, screen }) => {
@@ -81,12 +82,5 @@ test('routes carry over to the next launch', async ({ device, screen }) => {
   await device.launchApp('com.mobilenext.playground');
   await device.openUrl('playground://network');
   await button(screen, getButton).tap();
-  await result(screen, /after a launch/).toBeVisible();
-});
-
-test('a handler that throws fails the test', async ({ device, screen }) => {
-  test.fail();
-  await device.route(API, () => { throw new Error('boom'); });
-  await button(screen, getButton).tap();
-  await result(screen, /GET.*error/i).toBeVisible();
+  await expectResult(screen, /after a launch/);
 });

@@ -186,26 +186,29 @@ export class Request {
 
   /** Returns a function that takes the changes back. @internal */
   _override({ url, method, headers, postData }: RequestOverrides): () => void {
-    const before = { ...this.overrides };
+    const before = this.overrides;
+    // all of the changes or, when one of them throws, none
+    const next = { ...before };
     if (url) {
       if (new URL(url).protocol !== new URL(this.paused.url).protocol) {
         throw new Error('New URL must have same protocol as overridden URL');
       }
-      this.overrides.url = url;
+      next.url = url;
     }
     if (method) {
-      this.overrides.method = method;
+      next.method = method;
     }
     if (headers) {
-      this.overrides.headers = headers;
+      next.headers = headers;
     }
     if (Buffer.isBuffer(postData)) {
-      this.overrides.body = postData;
+      next.body = postData;
     } else if (typeof postData === 'string') {
-      this.overrides.body = Buffer.from(postData, 'utf-8');
+      next.body = Buffer.from(postData, 'utf-8');
     } else if (postData) {
-      this.overrides.body = Buffer.from(JSON.stringify(postData), 'utf-8');
+      next.body = Buffer.from(JSON.stringify(postData), 'utf-8');
     }
+    this.overrides = next;
     return () => {
       this.overrides = before;
     };
@@ -705,9 +708,10 @@ export class Network {
   /** Runs an action that stops the app, which would otherwise count as losing it. */
   async whileStopping(bundleId: string, action: () => Promise<void>): Promise<void> {
     if (bundleId !== this.bundleId) {
+      const { failedStop } = this;
       await action();
       // stopping it failed before, and now it is stopped after all
-      if (this.failedStop?.bundleId === bundleId && this.failedStop.reason === this.waitReason) {
+      if (failedStop && failedStop === this.failedStop && failedStop.bundleId === bundleId && failedStop.reason === this.waitReason) {
         this.waitReason = undefined;
       }
       return;

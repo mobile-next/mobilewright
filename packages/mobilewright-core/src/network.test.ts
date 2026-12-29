@@ -1177,6 +1177,19 @@ test.describe('errors', () => {
     expect(failures).toEqual([]);
   });
 
+  test('a continue() with a body that has no JSON form changes nothing', async () => {
+    const failures = recordFailures();
+    const fake = await launched();
+    const circular: Record<string, unknown> = {};
+    circular['self'] = circular;
+    await fake.device.route('**', async (route) => {
+      await route.continue({ method: 'PUT', postData: circular }).catch(() => route.fallback());
+    });
+
+    expect(await fake.fetch(URL_A)).toEqual(['continue', {}]);
+    expect(failures).toEqual([]);
+  });
+
   test('fallback() after a continue() that failed has none of its changes', async () => {
     const failures = recordFailures();
     const fake = await launched();
