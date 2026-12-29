@@ -26,7 +26,7 @@ Do only the stage the user asked for, then stop and report (section 12). If the 
 - If a command or test fails three times for the same reason, stop and show the user the error.
 - Never make a test pass by removing an assertion, changing the app or deleting a project.
 - Never drop a Maestro command without a replacement. If a command has no equivalent (section 11), keep the rest of the test, mark the place with a `// TODO(maestro):` comment that names the command, and report it.
-- Never write credentials into a file. Read them from the environment variables the Maestro flows already use.
+- Never write credentials into a file. Read them from `process.env` (section 8), and tell the user which variables to set.
 - Never commit or push. Leave the changes in the working tree.
 
 ## 3. Set up: add Mobilewright next to Maestro
@@ -143,7 +143,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | Maestro | Mobilewright |
 | --- | --- |
 | `launchApp` as the first command | Delete it. `autoAppLaunch` stops the app and starts it again before each test. Also delete a `launchApp` at the start of a subflow, if each flow calls that subflow first. |
-| `launchApp` later in the flow | `await device.terminateApp(app.bundleId); await device.launchApp(app.bundleId);` |
+| `launchApp` later in the flow | `await terminateAppIfRunning(device, app.bundleId); await device.launchApp(app.bundleId);`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app isn't running. |
 | `launchApp` with `stopApp: false` | `await device.launchApp(app.bundleId)`. It brings the running app to the front. |
 | `launchApp` with `clearState: true` as the first command | Set `autoAppLaunch: false` for the file with `test.use()`. In `test.beforeEach`, call `await app.clearData(); await device.launchApp(app.bundleId);`. |
 | `clearState` later in the flow | `await app.clearData()`, then `await device.launchApp(app.bundleId)` if the flow launches the app next. `clearData()` stops the app. It also resets the permissions on Android and on iOS simulators. It doesn't work on real iOS devices. |
@@ -165,7 +165,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `copyTextFrom` or `setClipboard`, then `pasteText` | A `const` with the text, then `await field.fill(text)`. The Maestro clipboard is a variable in Maestro, not the clipboard of the device. |
 | `assertVisible` | `await expect(locator).toBeVisible()` |
 | `assertVisible` with `id` and `text` | `await expect(screen.getByTestId('id')).toHaveText('text')`. `toHaveText()` and `getText()` read the text, then the label, then the value, as `getByText()` does. |
-| `assertVisible` with `enabled`, `checked`, `focused` or `selected` | `toBeEnabled()` or `toBeDisabled()`, `toBeChecked()`, `toBeFocused()`, `toBeSelected()` |
+| `assertVisible` with `enabled`, `checked`, `focused` or `selected` | `await expect(locator).toBeVisible()`, then `toBeEnabled()` or `toBeDisabled()`, `toBeChecked()`, `toBeFocused()` or `toBeSelected()` on the same locator. The state assertions alone also pass on a hidden element. |
 | `assertNotVisible` | `await expect(locator).toBeHidden()` |
 | `assertTrue: ${expression}` | `expect(expression).toBeTruthy()`. For a comparison such as `${maestro.copiedText == '1'}`, use `expect(text).toBe('1')`: the error then shows the two values. |
 | `extendedWaitUntil` with `visible` and `timeout` | `await expect(locator).toBeVisible({ timeout: 10_000 })` |
@@ -234,8 +234,8 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 | `maestro test --include-tags smoke` | `npx mobilewright test --grep @smoke` |
 | `maestro test --exclude-tags slow` | `npx mobilewright test --grep-invert @slow` |
 | `env` in the flow header | `const` values at the top of the test file. Don't copy a password, a token or a key: read it from `process.env` and tell the user. |
-| `maestro test -e USERNAME=alice`, `${USERNAME}` | `process.env.USERNAME` |
-| `${USERNAME \|\| 'guest'}` | `process.env.USERNAME \|\| 'guest'` |
+| `maestro test -e LOGIN_EMAIL=a@example.com`, `${LOGIN_EMAIL}` | `process.env.LOGIN_EMAIL`. The user must set it (see below). |
+| `${LOGIN_EMAIL \|\| 'guest@example.com'}` | `process.env.LOGIN_EMAIL \|\| 'guest@example.com'` |
 | `runFlow: subflows/login.yaml` | An `async` function in `mobilewright/tests/helpers.ts` that takes `screen` (see the example below). A subflow that every test starts with can be a `test.beforeEach`. |
 | `runFlow` with `env` | Parameters of that function |
 | `runFlow` with `when: visible` | `if (await locator.isVisible({ timeout: 2_000 })) { ... }` |
@@ -247,6 +247,14 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 | `evalScript`, `runScript` | TypeScript in the test. `output.x` becomes a variable. `http.get()` becomes `fetch()`. |
 | `maestro test --format junit` | `reporter: [['list'], ['junit', { outputFile: 'results.xml' }]]` in the config |
 | `maestro test --shard-split 3` | `npx mobilewright test --workers 3`, with three devices online |
+
+`maestro test -e` sets a parameter of Maestro, not an environment variable. The Mobilewright process doesn't see it. Maestro also reads shell variables that start with `MAESTRO_`: only those are already in the environment, and the test can read them with the same name. The exceptions are the values that Maestro sets itself, such as `MAESTRO_FILENAME` and `MAESTRO_DEVICE_UDID`.
+
+For each `process.env` name that a converted test reads:
+
+- Tell the user to set the variable in the shell before `npx mobilewright test`, for example with `export LOGIN_EMAIL=a@example.com`. In CI, the job sets it (section 9).
+- If the variable has no default, stop with a clear error when it's empty: `if (!process.env.LOGIN_EMAIL) { throw new Error('Set LOGIN_EMAIL'); }`.
+- Don't use a name that the operating system sets. Windows sets `USERNAME` to the name of the account. Rename such a parameter, for example to `LOGIN_USERNAME`, and tell the user.
 
 This subflow adds a dish to the order. The flows call it with `runFlow` and `env: { DISH: Coffee }`:
 
@@ -279,6 +287,7 @@ Add a separate CI job for the Mobilewright tests, in the CI system the Maestro j
 - Use the same app build as the Maestro job, and don't build the app twice. If you can't get the build, stop and tell the user.
 - The Mobilewright job must also run when the Maestro flows fail.
 - Run `npm ci` and `npx mobilewright test` in `mobilewright/`. Set `reporter: [['list'], ['html']]` in the config, not `--reporter` on the command line: the flag replaces every configured reporter.
+- Set each environment variable that the tests read (section 8) in the `env` of the Mobilewright job. Take the secrets from the secret store of the CI system, and don't write their values into the workflow file. The `-e` values of the Maestro job don't reach this job.
 - Upload `mobilewright/mobilewright-report/` and `mobilewright/test-results/` as an artifact, also when tests fail.
 - If the Maestro job runs on Maestro Cloud, ask the user where the Mobilewright tests must run. The provider pages are under `https://mobilewright.dev/docs/`.
 
@@ -288,9 +297,10 @@ Do this only when the user says the Mobilewright version is stable.
 
 1. List each Maestro flow next to its Mobilewright test. If a flow has no Mobilewright test, stop and tell the user.
 2. Check that each Mobilewright test in the list ran and passed in CI, on each platform the flow runs on. A skipped test doesn't count. If one didn't run and pass, stop and tell the user.
-3. Delete the flows.
-4. Delete subflows and scripts that no other flow uses. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`.
-5. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
+3. Look in each Mobilewright test for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
+4. Delete the other flows.
+5. Delete subflows and scripts that no other flow uses. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`.
+6. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
 
 After the last flow, the user can remove the Maestro job from CI. Do that only when asked.
 
@@ -326,4 +336,5 @@ End each stage with:
 - each test you couldn't make pass, with the error,
 - tests that type a secret into a field that displays it,
 - after a conversion, if Maestro can run on this machine: the run time of the flows and of the Mobilewright tests on the same device. If it can't, say so,
-- after a delete: the list of matched flows from section 10.
+- the environment variables that the user must set, on the machine and in CI,
+- after a delete: the list of matched flows from section 10, and the flows you kept because of a gap.

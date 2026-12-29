@@ -181,14 +181,14 @@ export default defineConfig({
 | `element.clear()` | `await locator.clear()` |
 | `element.text`, `element.get_attribute('label')` | `await locator.getText()`, or `await expect(locator).toHaveText('...')`. On iOS, the text of an element is its label. |
 | `element.get_attribute('value')` | `await locator.getValue()`, or `await expect(locator).toHaveValue('...')` |
-| `element.is_displayed()` | `await expect(locator).toBeVisible()`. `await locator.isVisible()` looks at the screen one time and does not wait. To wait, pass `{ timeout }`. |
+| `element.is_displayed()` | In `assert element.is_displayed()`: `await expect(locator).toBeVisible()`. In an `if`, or where the test expects `False`: `await locator.isVisible()`, which returns a boolean. It looks at the screen once and does not wait. To wait, pass `{ timeout }`. |
 | `WebDriverWait(driver, 10).until(...)` | If the next action or `expect()` checks the same condition, delete it. See [Auto-waiting](./auto-waiting.md). If not, use an `expect()` that checks the condition, for example `await expect(locator).toHaveText('Ready')` or `toBeHidden()`. For a condition that is not on the screen, use `await expect.poll(() => ...).toBe(...)`. See [Assertions](./assertions.md). |
 | `driver.implicitly_wait(...)` | Not necessary. Delete it. |
-| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. If the sleep is part of what the test checks, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
+| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. To check that an element does not appear for 2 seconds, use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. If the sleep is part of what the test checks for another reason, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
 | `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. See [Launch arguments](./launch-arguments.md). |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
-| A fixture that calls `terminate_app` and `activate_app` before each test | Not necessary. `autoAppLaunch` does this. If the config sets `autoAppLaunch: false`, call `device.terminateApp(id)` and `device.launchApp(id)` in `test.beforeEach`. |
+| A fixture that calls `terminate_app` and `activate_app` before each test | Not necessary. `autoAppLaunch` does this. If the config sets `autoAppLaunch: false`, call `await terminateAppIfRunning(device, id)` and `await device.launchApp(id)` in `test.beforeEach`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app is not running. |
 | `driver.background_app(3)` | There is no single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` does not stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |

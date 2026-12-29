@@ -145,14 +145,14 @@ The test runner connects the device and launches the app, so the test has no `dr
 | `element.clear()` | `await locator.clear()` |
 | `element.text`, `element.get_attribute('label')` | `await locator.getText()`, or `await expect(locator).toHaveText('...')`. On iOS, the text of an element is its label. |
 | `element.get_attribute('value')` | `await locator.getValue()`, or `await expect(locator).toHaveValue('...')` |
-| `element.is_displayed()` | `await expect(locator).toBeVisible()`. `await locator.isVisible()` looks at the screen one time and doesn't wait: to wait, pass `{ timeout }`. |
+| `element.is_displayed()` | In `assert element.is_displayed()`: `await expect(locator).toBeVisible()`. In an `if`, or where the test expects `False`: `await locator.isVisible()`, which returns a boolean. It looks at the screen once and doesn't wait: to wait, pass `{ timeout }`. |
 | `WebDriverWait(driver, 10).until(...)` | Delete it, or replace it with an `expect()` on the condition (section 6). |
 | `time.sleep(2)` | An `expect()` or `expect.poll()` on what the sleep waits for (section 6). |
 | `driver.implicitly_wait(...)` | Delete it. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
 | `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
-| A fixture that calls `terminate_app` and `activate_app` before each test | Delete it. `autoAppLaunch` does this. If the config sets `autoAppLaunch: false`, keep the fixture as a `test.beforeEach` with `device.terminateApp(id)` and `device.launchApp(id)`. |
+| A fixture that calls `terminate_app` and `activate_app` before each test | Delete it. `autoAppLaunch` does this. If the config sets `autoAppLaunch: false`, keep the fixture as a `test.beforeEach` with `await terminateAppIfRunning(device, id)` and `await device.launchApp(id)`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app isn't running. |
 | `driver.background_app(3)` | No single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` doesn't stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
@@ -181,7 +181,8 @@ An action waits until its element is visible, enabled and stable. An `expect()` 
 - The next action or `expect()` checks the same condition: delete the wait.
 - It doesn't: replace the wait with an `expect()` on that condition. A wait until a spinner goes away becomes `await expect(spinner).toBeHidden()`.
 - The condition isn't on the screen: `await expect.poll(() => ...).toBe(...)`.
-- The sleep is part of what the test checks (an element must not appear for 2 seconds): keep it as `await new Promise(r => setTimeout(r, 2_000))` and tell the user. Do the same for a wait with a short timeout that the test expects to fail, such as `assert not is_visible(locator, timeout=2)`: wait, then `await expect(locator).toBeHidden()`. `toBeHidden()` alone passes at once.
+- The test checks that an element doesn't appear for a time, with a sleep or with a short wait that it expects to fail, such as `assert not is_visible(locator, timeout=2)`: use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. It looks for the element during the full 2 seconds. `toBeHidden()` alone passes at once, and a sleep before it misses an element that appears and goes away.
+- The sleep is part of what the test checks for another reason, such as the time that the app stays in the background: keep it as `await new Promise(r => setTimeout(r, 2_000))` and tell the user.
 
 Actions and `expect()` stop after 5 seconds by default. If most Appium waits use one duration, set `use.actionTimeout` and `expect.timeout` in the config to it. If one wait is longer, pass `{ timeout }` to that action or `expect()`. `expect.poll()` stops after 5 seconds, and `expect.timeout` doesn't change it: pass `{ timeout }` to `expect.poll()`. Keep the test `timeout` longer than the longest wait in the test.
 
