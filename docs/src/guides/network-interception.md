@@ -24,7 +24,7 @@ test('a coupon takes half off', async ({ device, screen }) => {
 
 Your app has to be a debug build that makes its requests with `URLSession` (iOS) or OkHttp (Android). See [what is not covered](#limits).
 
-`device.route()` needs a mobilecli release that supports network interception. It is not supported on Mobile Next cloud devices yet.
+`device.route()` works on local simulators, emulators and phones, and on [Mobile Next cloud devices](../cloud-providers/mobile-next-cloud.md). With a driver that does not support network interception it throws.
 
 ## Choosing requests
 
