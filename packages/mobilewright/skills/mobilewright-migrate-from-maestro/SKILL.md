@@ -147,7 +147,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `launchApp` with a different `appId` | `await device.launchApp('com.example.other')`, with the id from the flow. `autoAppLaunch` starts only the app in the config's `bundleId`. To restart the other app, call `terminateAppIfRunning(device, 'com.example.other')` first. |
 | `launchApp` later in the flow | `await terminateAppIfRunning(device, app.bundleId); await device.launchApp(app.bundleId);`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app isn't running. |
 | `launchApp` with `stopApp: false` | `await device.launchApp(app.bundleId)`. It brings the running app to the front. |
-| `launchApp` with `clearState: true` as the first command | Set `autoAppLaunch: false` for the file with `test.use()`. In `test.beforeEach`, call `await app.clearData(); await device.launchApp(app.bundleId);`. |
+| `launchApp` with `clearState: true` as the first command | Set `autoAppLaunch: false` for the file with `test.use()`. In `test.beforeEach`, call `await app.clearData(); await device.launchApp(app.bundleId);`. `clearData()` doesn't work on real iOS devices: if the flow runs on them, add a `// TODO(maestro): clearState` comment, keep the flow for them, and tell the user. |
 | `clearState` later in the flow | `await app.clearData()`, then `await device.launchApp(app.bundleId)` if the flow launches the app next. `clearData()` stops the app. It also resets the permissions on Android and on iOS simulators. It doesn't work on real iOS devices. |
 | `launchApp` with `arguments` | `await device.launchApp(app.bundleId, { args: { featureX: 'on' } })`. All values are sent as strings. If the app is already running, call `device.terminateApp(app.bundleId)` first. |
 | `launchApp` with `permissions`, `setPermissions` | No command grants or denies a permission. For `allow`, add `screen.on('dialog', d => d.accept())` before the action that asks for the permission. For `deny`, use `d.dismiss()`. For one specific button, use `d.tap('Allow Once')`. On an iOS location prompt, `accept()` presses **Allow While Using App**: there is no button for `always`. The handler acts only while an action or `expect()` runs. `screen.on()` answers each dialog in the test. To answer only the next dialog, use `screen.once()`. Tell the user. |
@@ -155,7 +155,8 @@ The test runner connects the device and launches the app, so the test has no `la
 | `tapOn` | `await locator.tap()`. It doesn't scroll: call `scrollIntoViewIfNeeded()` first for an element that is off the screen. |
 | `tapOn` with `repeat: 3` | A `for` loop of `tap()` calls |
 | `tapOn` with `retryTapIfNoChange` or `waitToSettleTimeoutMs` | Delete the option. Mobilewright doesn't tap again. |
-| `tapOn` with `point: 50%,50%` | `const size = await device.screenSize(); await screen.tap(size.width / 2, size.height / 2);` |
+| `tapOn` with `point: 50%,50%` and no selector | `const size = await device.screenSize(); await screen.tap(size.width / 2, size.height / 2);` |
+| `tapOn` with a selector and `point: 90%,50%` | The point is relative to the element: `const box = await locator.boundingBox(); await screen.tap(box.x + box.width * 0.9, box.y + box.height * 0.5);` |
 | `doubleTapOn` | `await locator.doubleTap()` |
 | `longPressOn` | `await locator.longPress({ duration: 3_000 })`. A Maestro long press is 3 seconds. |
 | `tapOn` a field, then `inputText: text` | `await locator.fill('text')` on the field. `fill()` replaces the text in the field. If the flow adds text to a field that has text, fill the full value. |
@@ -233,8 +234,8 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 | --- | --- |
 | `name` in the flow header | The test title |
 | `tags: [smoke]` in the flow header | `test('title', { tag: '@smoke' }, async ({ screen }) => { ... })` |
-| `maestro test --include-tags smoke` | `npx mobilewright test --grep @smoke` |
-| `maestro test --exclude-tags slow` | `npx mobilewright test --grep-invert @slow` |
+| `maestro test --include-tags smoke` | `npx mobilewright test --grep '@smoke(?!\S)'`. Without `(?!\S)`, the filter also matches a tag such as `@smoke-ios`. |
+| `maestro test --exclude-tags slow` | `npx mobilewright test --grep-invert '@slow(?!\S)'` |
 | `env` in the flow header | `const` values at the top of the test file. Don't copy a password, a token or a key: read it from `process.env` and tell the user. |
 | `maestro test -e LOGIN_EMAIL=a@example.com`, `${LOGIN_EMAIL}` | `process.env.LOGIN_EMAIL`. The user must set it (see below). |
 | `${LOGIN_EMAIL \|\| 'guest@example.com'}` | `process.env.LOGIN_EMAIL \|\| 'guest@example.com'` |
@@ -244,8 +245,11 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 | `runFlow` with `when: platform: iOS` | `if (platform === 'ios') { ... }`, with the `platform` fixture. The fixture has a value only when `platform` is in `use`. |
 | `onFlowStart`, `onFlowComplete` | `test.beforeEach`, `test.afterEach` |
 | `repeat` with `times` | A `for` loop |
-| `repeat` with `while` | A `while` loop with `await locator.isVisible()` |
-| `retry` | Delete the wrapper and keep the commands. There is no retry for one block. `npx mobilewright test --retries 2` runs a failed test again. Tell the user. |
+| `repeat` with `while: visible` | `while (await locator.isVisible({ timeout: 7_000 })) { ... }` |
+| `repeat` with `while: notVisible` | `while (!(await locator.isVisible())) { ... }` |
+| `repeat` with `while: true: ${...}` | A `while` loop with the same condition in TypeScript |
+| `repeat` with `times` and `while` | A `for` loop with the `times` limit, and a `break` when the `while` condition is false |
+| `retry` | There is no retry for one block. Keep the commands, and put a `// TODO(maestro): retry` comment in the place of the wrapper. `npx mobilewright test --retries 2` runs the whole test again, which is not the same. Tell the user. |
 | `evalScript`, `runScript` | TypeScript in the test. `output.x` becomes a variable. `http.get()` becomes `fetch()`. |
 | `maestro test --format junit` | `reporter: [['list'], ['junit', { outputFile: 'results.xml' }]]` in the config |
 | `maestro test --shard-split 3` | `npx mobilewright test --workers 3`, with three devices online |
