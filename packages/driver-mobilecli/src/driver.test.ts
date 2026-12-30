@@ -371,25 +371,21 @@ test.describe('MobilecliDriver.fill()', () => {
   for (const platform of ['ios', 'android'] as const) {
     test(`asks mobilecli to fill the focused field on ${platform}`, async () => {
       const driver = createDriverWithSession({ platform });
-      const calls = recordRpc(driver, { 'device.io.fill': {} });
+      const calls = recordRpc(driver, { 'device.io.fill': {}, 'device.io.keyboard.status': { visible: true } });
 
       await driver.fill('Zaphod');
 
-      expect(calls).toEqual([
-        { method: 'device.io.fill', params: { deviceId: SIMULATOR_DEVICE_ID, text: 'Zaphod' } },
-      ]);
+      expect(calls[0]).toEqual({ method: 'device.io.fill', params: { deviceId: SIMULATOR_DEVICE_ID, text: 'Zaphod' } });
     });
   }
 
   test('fills with an empty string to clear', async () => {
     const driver = createDriverWithSession({ platform: 'android' });
-    const calls = recordRpc(driver, { 'device.io.fill': {} });
+    const calls = recordRpc(driver, { 'device.io.fill': {}, 'device.io.keyboard.status': { visible: true } });
 
     await driver.fill('');
 
-    expect(calls).toEqual([
-      { method: 'device.io.fill', params: { deviceId: SIMULATOR_DEVICE_ID, text: '' } },
-    ]);
+    expect(calls[0]).toEqual({ method: 'device.io.fill', params: { deviceId: SIMULATOR_DEVICE_ID, text: '' } });
   });
 });
 
@@ -650,6 +646,41 @@ test.describe('keyboard RPC calls', () => {
     await driver.hideKeyboard();
 
     expect(calls).toEqual([{ method: 'device.io.keyboard.hide', params: { deviceId: SIMULATOR_DEVICE_ID } }]);
+  });
+
+  test('fill on Android returns once the keyboard has opened', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    const methods: string[] = [];
+    (driver as any).session.rpc.call = async (method: string) => {
+      methods.push(method);
+      return { visible: methods.length > 2 };
+    };
+
+    await driver.fill('towel42');
+
+    expect(methods).toEqual(['device.io.fill', 'device.io.keyboard.status', 'device.io.keyboard.status']);
+  });
+
+  test('getKeyboardBounds measures the keys that only the full dump has', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    const appButton = { type: 'Button', label: 'Save', clickable: true, rect: { x: 0, y: 600, width: 400, height: 40 } };
+    const key = (x: number, y: number) => ({ type: 'View', clickable: true, rect: { x, y, width: 100, height: 50 } });
+    const statusBar = { ...key(0, 0), identifier: 'com.android.systemui:id/clock' };
+    (driver as any).session.rpc.call = async (method: string, params: { full?: boolean }) => {
+      if (method === 'device.io.keyboard.status') {
+        return { visible: true };
+      }
+      return { elements: params.full ? [statusBar, { type: 'Frame', children: [key(0, 500), key(300, 700)] }, appButton] : [appButton] };
+    };
+
+    expect(await driver.getKeyboardBounds()).toEqual({ x: 0, y: 500, width: 400, height: 250 });
+  });
+
+  test('getKeyboardBounds is null when no keyboard is showing', async () => {
+    const driver = createDriverWithSession({ platform: 'android', deviceType: 'emulator' });
+    recordRpc(driver, { 'device.io.keyboard.status': { visible: false } });
+
+    expect(await driver.getKeyboardBounds()).toBeNull();
   });
 
   test('hideKeyboard allows longer than the default request timeout', async () => {

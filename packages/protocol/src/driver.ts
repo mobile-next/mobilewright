@@ -1,5 +1,6 @@
 import type {
   AppInfo,
+  Bounds,
   ConnectionConfig,
   DeviceInfo,
   DeviceSettings,
@@ -251,6 +252,8 @@ export interface MobilewrightSession {
   isKeyboardVisible(): Promise<boolean>;
   /** Close the software keyboard. Does nothing if none is showing, and fails if it stays up. On real iOS devices it only works in debuggable apps. */
   hideKeyboard(): Promise<void>;
+  /** Where the software keyboard is on screen, or null if none is showing. A driver without this method can't tell. */
+  getKeyboardBounds?(): Promise<Bounds | null>;
 
   // Screen
   /** Capture a screenshot of the device screen as a PNG buffer. */

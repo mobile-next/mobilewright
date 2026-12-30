@@ -130,6 +130,8 @@ if (await screen.keyboard.isVisible()) {
 
 `isVisible()` tracks the software keyboard only, so it is `false` when a hardware keyboard is in use. `hide()` waits until the keyboard has closed, does nothing if none is showing, and throws if the keyboard stays up. On Android it never navigates back when the keyboard is already closed.
 
+On Android, an action on an element under the keyboard waits for the keyboard to close, and closes it if it stays open. An element above the keyboard is used with the keyboard still open. On iOS, and on Mobile Next cloud devices, call `hide()` yourself first.
+
 On real iOS devices `hide()` only works in debuggable apps, so it throws for system apps, App Store apps and release builds. On iOS simulators it only works in apps you installed. On iOS the first call for an app can take several seconds, because Mobilewright attaches to the app.
 
 ### Custom gestures
