@@ -7,12 +7,52 @@ on:
       - completed
 
 jobs:
+  # npm accepts a publish a few minutes before the version can be installed,
+  # and the image is built with `npm install -g mobilewright@<version>`
+  wait-for-npm:
+    if: >
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Set version
+        id: version
+        run: |
+          TAG=$(git describe --tags --exact-match ${{ github.event.workflow_run.head_sha }})
+          echo "value=${TAG#v}" >> $GITHUB_OUTPUT
+      - name: Wait until mobilewright and its dependencies can be installed
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/npm-probe"
+          for attempt in $(seq 1 60); do
+            if npm install --dry-run --prefer-online --prefix "$RUNNER_TEMP/npm-probe" "mobilewright@$VERSION"; then
+              exit 0
+            fi
+            echo "mobilewright@$VERSION is not installable yet (attempt $attempt of 60), retrying in 15 seconds"
+            sleep 15
+          done
+          echo "::error::mobilewright@$VERSION was still not installable from npm after 15 minutes"
+          exit 1
+
   build-amd64:
     if: >
       ${{ github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-24.04
+    needs: wait-for-npm
     permissions:
       contents: read
       packages: write
@@ -47,6 +87,7 @@ jobs:
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_repository.full_name == github.repository }}
     runs-on: ubuntu-24.04-arm
+    needs: wait-for-npm
     permissions:
       contents: read
       packages: write
