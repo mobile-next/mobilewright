@@ -1023,7 +1023,7 @@ test.describe('custom message as the step title', () => {
     await mwExpect(locator, 'submit button is on screen').toBeVisible();
 
     expect(titles).toContain('submit button is on screen');
-    expect(titles).not.toContain('expect.toBeVisible()');
+    expect(titles).not.toContain('Expect "toBeVisible"');
   });
 
   test('falls back to the matcher title when no message is given', async () => {
@@ -1034,7 +1034,7 @@ test.describe('custom message as the step title', () => {
 
     await mwExpect(locator).toBeVisible();
 
-    expect(titles).toContain('expect.toBeVisible()');
+    expect(titles).toContain('Expect "toBeVisible"');
   });
 
   test('replaces the negated matcher title too', async () => {
@@ -1046,7 +1046,7 @@ test.describe('custom message as the step title', () => {
     await mwExpect(locator, 'hidden button stays hidden').not.toBeVisible();
 
     expect(titles).toContain('hidden button stays hidden');
-    expect(titles).not.toContain('expect.not.toBeVisible()');
+    expect(titles).not.toContain('Expect "not toBeVisible"');
   });
 });
 
@@ -1122,8 +1122,8 @@ test.describe('expect.soft', () => {
     await mwExpect.soft(locator).toBeVisible();
     await mwExpect.soft(locator).not.toBeHidden();
 
-    expect(titles).toContain('expect.soft.toBeVisible()');
-    expect(titles).toContain('expect.soft.not.toBeHidden()');
+    expect(titles).toContain('Expect "soft toBeVisible"');
+    expect(titles).toContain('Expect "soft not toBeHidden"');
   });
 
   test('throws like a hard assertion when no runner installed a handler', () => {
@@ -1150,7 +1150,7 @@ test.describe('value assertions report a reporter step', () => {
 
     mwExpect(2).toBeGreaterThan(1);
 
-    expect(titles).toContain('expect.toBeGreaterThan()');
+    expect(titles).toContain('Expect "toBeGreaterThan"');
   });
 
   test('records a step for a failing value assertion, and still throws synchronously', () => {
@@ -1158,7 +1158,7 @@ test.describe('value assertions report a reporter step', () => {
     setDefaultStepFn(stepFn);
 
     expect(() => mwExpect(1).toBeGreaterThan(2)).toThrow('Expected 1 > 2');
-    expect(titles).toContain('expect.toBeGreaterThan()');
+    expect(titles).toContain('Expect "toBeGreaterThan"');
   });
 
   test('uses the custom message as the step title, like locator assertions', () => {
@@ -1181,7 +1181,7 @@ test.describe('value assertions report a reporter step', () => {
     setDefaultStepFn(stepFn);
 
     expect(() => mwExpect(42).toThrow()).toThrow('Expected a function, but received 42');
-    expect(titles).toContain('expect.toThrow()');
+    expect(titles).toContain('Expect "toThrow"');
   });
 
   test('toThrow() with a non-function still throws through .not', () => {

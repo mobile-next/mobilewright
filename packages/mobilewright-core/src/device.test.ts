@@ -213,13 +213,13 @@ test.describe('Device step reporting', () => {
     await device.setGeolocation({ latitude: -17.833, longitude: 177.947 });
 
     expect(titles).toEqual([
-      'device.launchApp()',
-      'device.terminateApp()',
-      'device.installApp()',
-      'device.uninstallApp()',
-      'device.openUrl()',
-      'device.setOrientation()',
-      'device.setGeolocation()',
+      'Launch app',
+      'Terminate app',
+      'Install app',
+      'Uninstall app',
+      'Open URL',
+      'Set orientation',
+      'Set geolocation',
     ]);
   });
 
@@ -231,7 +231,7 @@ test.describe('Device step reporting', () => {
 
     await device.screen.tap(10, 20);
 
-    expect(titles).toEqual(['screen.tap()']);
+    expect(titles).toEqual(['Tap']);
   });
 });
 
@@ -270,7 +270,7 @@ test.describe('Device.app', () => {
     expect(clearedBundleIds).toEqual(['com.test']);
   });
 
-  test('clearData is reported as one app.clearData() step', async () => {
+  test('clearData is reported as one step', async () => {
     const { driver } = createClearRecordingDriver();
     const device = new Device(driver);
     const app = device.app('com.test');
@@ -283,7 +283,7 @@ test.describe('Device.app', () => {
 
     await app.clearData();
 
-    expect(titles).toEqual(['app.clearData()']);
+    expect(titles).toEqual(['Clear app data']);
   });
 
   test('clearData surfaces the driver error', async () => {

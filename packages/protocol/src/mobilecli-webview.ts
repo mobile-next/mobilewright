@@ -3,9 +3,10 @@ import type { WebViewBridge, WebViewSession } from './driver.js';
 
 /**
  * Sends one of mobilecli's RPCs to the device a driver is connected to.
- * The driver adds the deviceId; the bridge adds the webview id.
+ * The driver adds the deviceId; the bridge adds the webview id or the network session id.
+ * `timeoutMs` replaces the driver's own time limit for the call.
  */
-export type MobilecliRpcCall = <T = unknown>(method: string, params?: Record<string, unknown>) => Promise<T>;
+export type MobilecliRpcCall = <T = unknown>(method: string, params?: Record<string, unknown>, timeoutMs?: number) => Promise<T>;
 
 /** A single embedded webview as returned by device.webview.list */
 interface MobilecliWebViewEntry {

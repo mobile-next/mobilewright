@@ -61,6 +61,25 @@ export interface AllocatedDevice {
   installedApps?: string[];
 }
 
+/**
+ * Thrown by `NetworkBridge.attach` when no app on the device can be intercepted right now,
+ * such as when the driver's backend does not support it. Launching another app does not help.
+ */
+export class InterceptionUnavailableError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'InterceptionUnavailableError';
+  }
+}
+
+/** Thrown by `NetworkSession.fetch` when the app cancelled the request. A route handler that throws it does not fail the test. */
+export class RequestCanceledError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RequestCanceledError';
+  }
+}
+
 export interface WebViewSession {
   /** Evaluate a JavaScript expression in the webview and return its result. */
   evaluate<T = unknown>(expr: string): Promise<T>;
@@ -87,6 +106,72 @@ export interface WebViewBridge {
   listWebViews(): Promise<WebViewInfo[]>;
   /** Attach to the webview with the given id and return a session for driving it. */
   attachWebView(id: string): Promise<WebViewSession>;
+}
+
+/** A request the app made, held until the session answers it. */
+export interface PausedRequest {
+  id: string;
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  /** null when the request has no body, or the driver cannot tell. */
+  body: Buffer | null;
+  /** True when `body` is only the start of what the app sends. */
+  bodyTruncated?: boolean;
+}
+
+/**
+ * Interception of one app's network requests. Every request the app makes is paused and
+ * has to be answered with fulfill(), continue() or abort(). An answer to a request the
+ * app has cancelled does nothing.
+ */
+export interface NetworkSession {
+  /** Answer with a made-up response; the request never reaches the server. */
+  fulfill(requestId: string, response: { status: number; headers?: Record<string, string>; body?: Buffer }): Promise<void>;
+  /** Send the request to the server, with the given parts replaced. Headers are added to the request's own. */
+  continue(requestId: string, overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer }): Promise<void>;
+  /**
+   * Let the app send the request, with the given parts replaced as in continue(), and return the
+   * response without giving it to the app. The request stays paused. Never adds a time limit.
+   * Rejects when the request fails, it is answered in the meantime, close() is called, the app
+   * cancels it, with a `RequestCanceledError`, or interception is lost, with the error
+   * onSessionLost() gets. Aborting `signal` rejects with its reason, and a request that the app was
+   * not told to send yet is not sent anymore. One that is on its way goes on, without a result.
+   */
+  fetch(
+    requestId: string,
+    overrides?: { url?: string; method?: string; headers?: Record<string, string>; body?: Buffer },
+    options?: { signal?: AbortSignal },
+  ): Promise<{
+    /** Where the response came from, after redirects. */
+    url: string;
+    status: number;
+    statusText: string;
+    /** Several `set-cookie` headers are one value, separated by line breaks. */
+    headers: Record<string, string>;
+    /** Still compressed when there is a `content-encoding` header. */
+    body: Buffer;
+  }>;
+  /** Fail the request with a network error. */
+  abort(requestId: string, errorCode?: string): Promise<void>;
+  /** Turn interception off and let the paused requests continue. Rejects when it may still be on. */
+  close(): Promise<void>;
+}
+
+export interface NetworkBridge {
+  /**
+   * Intercept the network requests of the app with this bundle id, which must be in the
+   * foreground. Resolves once its requests are being paused. Throws `InterceptionUnavailableError`
+   * when it would fail for any app.
+   */
+  attach(bundleId: string, callbacks: {
+    onRequestPaused: (request: PausedRequest) => void;
+    /**
+     * Interception stopped without close() turning it off. An answer that was not delivered
+     * because of it rejects with the same error.
+     */
+    onSessionLost: (error: Error) => void;
+  }): Promise<NetworkSession>;
 }
 
 /**
@@ -212,6 +297,10 @@ export interface MobilewrightSession {
   // WebView (optional — drivers that don't support it omit this)
   /** Bridge for inspecting and driving webviews; absent on drivers without webview support. */
   webViewBridge?: WebViewBridge;
+
+  // Network (optional — drivers that don't support it omit this)
+  /** Bridge for intercepting an app's network requests; absent on drivers without support for it. */
+  networkBridge?: NetworkBridge;
 }
 
 /** A location in a test source file. */
@@ -240,6 +329,11 @@ export interface TestInfo {
    * entry distinguishes e.g. ios/android runs of the same test.
    */
   titlePath: string[];
+  /**
+   * Which repetition of the test this is, from 0, when it runs with `repeatEach`
+   * (Playwright's `TestCase.repeatEachIndex`). Repetitions share title path and retry.
+   */
+  repeatEachIndex?: number;
   location?: SourceLocation;
 }
 

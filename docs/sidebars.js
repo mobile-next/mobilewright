@@ -38,6 +38,7 @@ const sidebars = {
         'guides/auto-waiting',
         'guides/best-practices',
         'guides/codegen',
+        'guides/coding-agents',
         'guides/deep-links',
         'guides/dialogs',
         'guides/docker',
@@ -48,6 +49,7 @@ const sidebars = {
         'guides/mcp-to-ci',
         'guides/migrate-from-appium',
         'guides/migrate-from-maestro',
+        'guides/network-interception',
         'guides/screenshots',
         'guides/troubleshooting',
         'guides/webviews',
@@ -94,6 +96,11 @@ const sidebars = {
       ],
     },
     'changelog',
+    {
+      type: 'link',
+      label: 'Community (Slack)',
+      href: 'https://mobilenext.ai/join-slack',
+    },
   ],
 };
 

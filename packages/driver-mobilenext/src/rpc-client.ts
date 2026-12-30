@@ -35,9 +35,15 @@ export interface JsonRpcResponse {
 }
 
 interface PendingRequest {
+  method: string;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
+}
+
+/** The headers and bodies of the app's network requests may hold tokens and personal data. */
+function isPrivate(method: string): boolean {
+  return method.startsWith('device.network.');
 }
 
 export class RpcClient {
@@ -147,13 +153,14 @@ export class RpcClient {
       }, timeoutMs);
 
       this.pending.set(id, {
+        method,
         resolve: resolve as (value: unknown) => void,
         reject,
         timer,
       });
 
       const payload = JSON.stringify(request);
-      debug('rpc send %s %o', method, request.params);
+      debug('rpc send %s %o', method, isPrivate(method) ? '(not logged)' : request.params);
       ws.send(payload);
     });
   }
@@ -202,7 +209,7 @@ export class RpcClient {
           : response.error.message;
       pending.reject(new RpcError(detail, response.error.code, response.error.data));
     } else {
-      debug('rpc recv result id=%d %o', response.id, response.result);
+      debug('rpc recv result id=%d %o', response.id, isPrivate(pending.method) ? '(not logged)' : response.result);
       pending.resolve(response.result);
     }
   }

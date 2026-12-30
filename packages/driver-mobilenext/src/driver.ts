@@ -15,6 +15,7 @@ import type {
   LaunchOptions,
   ListDevicesOptions,
   MobilewrightSession,
+  NetworkBridge,
   DeviceAllocator,
   Orientation,
   FoldState,
@@ -30,7 +31,7 @@ import type {
   ViewNode,
   WebViewBridge,
 } from '@mobilewright/protocol';
-import { gestureSequenceToTapActions, mobilecliWebViewBridge, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
+import { gestureSequenceToTapActions, mobilecliNetworkBridge, mobilecliWebViewBridge, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { FleetApiClient, type DeviceFilter } from './fleet-api.js';
 import { MobileNextTestObserver, type MobileNextTestResultConfig } from './observer.js';
@@ -600,6 +601,10 @@ export class MobileNextDriver implements MobilewrightSession, DeviceAllocator {
   // call to it, so webviews are driven the same way as on a local device.
   get webViewBridge(): WebViewBridge {
     return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
+  }
+
+  get networkBridge(): NetworkBridge {
+    return mobilecliNetworkBridge((method, params, timeoutMs) => this.call(method, params, timeoutMs), debug);
   }
 
   // ─── Helpers ────────────────────────────────────────────────

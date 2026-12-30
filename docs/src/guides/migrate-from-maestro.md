@@ -80,7 +80,7 @@ test code and in the `mobilewright` options.
 | `maestro test flows/login.yaml` | `npx mobilewright test tests/login.spec.ts` |
 | `maestro --device <id> test` | `deviceId`, `deviceName` or `osVersion` in the config |
 | `maestro test --shard-split 3` | `npx mobilewright test --workers 3`. Each worker uses one device. See [Parallelism](../test/parallelism.md). |
-| `maestro test --format junit` | `reporter: 'junit'` in the config |
+| `maestro test --format junit` | `reporter: [['list'], ['junit', { outputFile: 'report.xml' }]]` in the config |
 | `maestro test --format html` | `npx mobilewright test --reporter html`, then `npx mobilewright show-report` |
 | `maestro studio` | `npx mobilewright inspect` and `npx mobilewright codegen`. See [Inspector](./inspector.md) and [Codegen](./codegen.md). |
 | `url: https://example.com` (web flows) | Not supported. Use [Playwright](https://playwright.dev) for websites. |
@@ -183,7 +183,7 @@ On Android and on iOS, `getByText()` reads the label when the element has no tex
 | `swipe` with `from:` and `direction:` | `await locator.swipe({ direction: 'left' })` |
 | `swipe` with `start:` and `end:` | `await screen.swipe('left', { startX, startY, distance, duration })`, or `await screen.gesture()` for a path |
 | `back` | Android: `await screen.goBack()`. iOS: tap the back button of the app. Maestro has the same limit. |
-| `pressKey: Home` | `await screen.pressButton('HOME')`. Other buttons: `'BACK'`, `'ENTER'`, `'LOCK'`, `'POWER'`, `'VOLUME_UP'`, `'VOLUME_DOWN'`, `'APP_SWITCH'` and the five `'DPAD_'` buttons. There is no `backspace` and no `tab`. |
+| `pressKey: Home` | `await screen.pressButton('HOME')`. Other buttons: `'BACK'`, `'ENTER'`, `'LOCK'`, `'POWER'`, `'VOLUME_UP'`, `'VOLUME_DOWN'`, `'APP_SWITCH'` and the five `'DPAD_'` buttons. There is no `backspace` and no `tab`. On iOS, `'BACK'`, `'APP_SWITCH'` and the `'DPAD_'` buttons are not supported. |
 | `hideKeyboard` | `await screen.keyboard.hide()` |
 | `openLink` | `await device.openUrl('myapp://settings')`. There is no `browser` option and no `autoVerify` option. See [Deep links](./deep-links.md). |
 | `takeScreenshot: home` | `await screen.screenshot({ path: 'screenshots/home.png' })`. See [Screenshots](./screenshots.md). |
@@ -197,9 +197,9 @@ On Android and on iOS, `getByText()` reads the label when the element has no tex
 | `addMedia` | Not supported. |
 | `assertWithAI`, `assertNoDefectsWithAI`, `extractTextWithAI` | Not supported. Write an `expect()` on a locator. |
 | `runFlow: login.yaml` | A TypeScript function that you import, or a [fixture](../test/fixtures.md). See [the example below](#subflows-conditions-and-loops). |
-| `runFlow` with `when: visible:` | `if (await locator.isVisible({ timeout: 2_000 })) { ... }` |
+| `runFlow` with `when: visible:` | `if (await locator.isVisible({ timeout: 7_000 })) { ... }` |
 | `runFlow` with `when: platform: iOS` | `if (platform === 'ios') { ... }`, with the `platform` fixture. The fixture has a value only when `platform` is in `use`, as in the [config for two platforms](#the-flow-header-and-the-maestro-cli-in-mobilewright). |
-| `optional: true` on a command | `if (await locator.isVisible({ timeout: 2_000 })) { await locator.tap(); }` |
+| `optional: true` on a command | `if (await locator.isVisible({ timeout: 7_000 })) { await locator.tap(); }` |
 | `label:` on a command | `await test.step('Confirm the purchase', async () => { ... })` |
 | `repeat` with `times:` | A `for` loop |
 | `repeat` with `while: visible:` | `while (await locator.isVisible()) { ... }` |
@@ -259,7 +259,7 @@ test('profile shows the name', async ({ screen }) => {
   await login(screen, 'ana', process.env.PASSWORD!);
 
   const notNow = screen.getByText('Not now');
-  if (await notNow.isVisible({ timeout: 2_000 })) {
+  if (await notNow.isVisible({ timeout: 7_000 })) {
     await notNow.tap();
   }
 
@@ -348,10 +348,13 @@ These are the differences:
   `appId` moves to the config as `bundleId`.
 - `fill()` replaces `tapOn` and `inputText`. It taps the field first.
 - `scrollIntoViewIfNeeded()` replaces `scrollUntilVisible`.
-- `assertVisible` waits 7 seconds in Maestro. An `expect()` and an action wait 5
-  seconds by default in Mobilewright. To change the two timeouts, set
-  `expect.timeout` and `use.actionTimeout` in the config. See
+- `assertVisible`, `assertNotVisible` and commands such as `tapOn` wait up to 17
+  seconds in Maestro 2.14. An `expect()` and an action wait 5 seconds by default in
+  Mobilewright. To keep the waits of Maestro, set `expect.timeout` and
+  `use.actionTimeout` to `17_000` in the config. See
   [Timeouts](../test/timeouts.md).
+- `when: visible` and `optional: true` wait up to 7 seconds in Maestro. In
+  Mobilewright, `isVisible()` does not wait without a `timeout`.
 - Milliways has no test ids, so this test uses labels and text. If your app has test
   ids, use `getByTestId()`.
 

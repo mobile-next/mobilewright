@@ -344,11 +344,11 @@ test.describe('Page step instrumentation', () => {
     await page.waitForLoadState('domcontentloaded');
 
     playwrightExpect(titles).toEqual([
-      'page.goto("https://example.com/login")',
-      'page.reload()',
-      'page.goBack()',
-      'page.goForward()',
-      'page.waitForLoadState(domcontentloaded)',
+      'Navigate',
+      'Reload',
+      'Go back',
+      'Go forward',
+      'Wait for load state',
     ]);
   });
 
@@ -370,7 +370,7 @@ test.describe('Page step instrumentation', () => {
     page._stepFn = stepFn;
 
     await expect(page).toHaveURL('https://example.com/dashboard');
-    playwrightExpect(titles).toContain('expect.toHaveURL()');
+    playwrightExpect(titles).toContain('Expect "toHaveURL"');
   });
 
   test('actions run normally when no step function is set', async () => {

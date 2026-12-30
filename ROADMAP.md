@@ -18,6 +18,7 @@ This is a living document of planned and in-progress features. Items are roughly
 | ✅ App lifecycle | `launchApp()`, `terminateApp()`, `installApp()`, `uninstallApp()` |
 | ✅ App launch options | `launchApp(id, { args, env, locales })`, or `appLaunchOptions` in config |
 | ✅ Device control | `setOrientation()`, `setGeolocation()`, `openUrl()`, `listApps()`, `getForegroundApp()` |
+| ✅ Network interception | `device.route(url, handler)` — mock, change or block requests of debug builds |
 | ✅ Video recording | Attached to the HTML report (`on`, `on failure`, `off`) |
 | ✅ WebView support | `getByWebView().getByRole('button')` — full locator API inside WebViews |
 | ✅ Flutter support | Full locator API for Flutter apps on iOS and Android, since 0.0.60 — app must be a debug build |
@@ -38,7 +39,6 @@ This is a living document of planned and in-progress features. Items are roughly
 | **Device Logs** | Programmatic access to device system logs (iOS `os_log`, Android `logcat`). Filter, capture, and assert on log output from within your test. | Planned |
 | **Tracing** | Step-by-step execution traces with per-action logs, screenshots, and timing attached to a visual timeline. Open with `mobilewright show-trace`. | Planned |
 | **Network Capture** | Record `.har` files and inspect HTTP/HTTPS traffic during test runs. | Planned |
-| **Network Interception** | Stub, modify, or block HTTP/HTTPS requests in flight to test error states and offline behavior without a live backend. | Planned |
 | **Network Conditioning** | Simulate throttled or degraded networks — 3G, edge, high latency, packet loss, or fully offline — to test loading states and retry behavior. | Planned |
 | **GPS Route Replay** | Replay a route of coordinates to test location-aware flows. Setting a fixed location shipped as `device.setGeolocation()`. | Planned |
 | **Device Settings** | Prepare device system settings before a test — dark mode, high contrast, font size, locale, and permissions. | Planned |

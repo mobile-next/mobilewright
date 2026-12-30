@@ -10,6 +10,7 @@ export { Device, App, Screen, Keyboard, Locator, MobileWebViewPage, MobileWebVie
 
 // The union of roles accepted by getByRole() — for typing helpers and page objects.
 export type { Role } from '@mobilewright/core';
+export type { Route, Request, APIResponse } from '@mobilewright/core';
 export { Dialog, type DialogType, type DialogHandler } from '@mobilewright/core';
 
 // Configuration

@@ -244,7 +244,7 @@ test.describe('Locator', () => {
 
       const titles = await stepTitlesOf(driver, 'emailField', locator => locator.fill('test@example.com'));
 
-      expect(titles).toEqual(['locator.fill("test@example.com")']);
+      expect(titles).toEqual(['Fill "test@example.com"']);
     });
 
     test('keeps a masked value out of the step title, and still fills the field with it', async () => {
@@ -252,7 +252,7 @@ test.describe('Locator', () => {
 
       const titles = await stepTitlesOf(driver, 'emailField', locator => locator.fill('s3cret-sentinel', { mask: true }));
 
-      expect(titles).toEqual(['locator.fill(***)']);
+      expect(titles).toEqual(['Fill ***']);
       expect(driver._tracker.fillCalls).toEqual([['s3cret-sentinel']]);
     });
   });

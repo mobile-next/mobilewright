@@ -123,13 +123,13 @@ test.describe('Screen step reporting', () => {
     await screen.goBack();
 
     expect(titles).toEqual([
-      'screen.screenshot()',
-      'screen.swipe()',
-      'screen.tap()',
-      'screen.doubleTap()',
-      'screen.longPress()',
-      'screen.pressButton()',
-      'screen.goBack()',
+      'Screenshot',
+      'Swipe up',
+      'Tap',
+      'Double tap',
+      'Long press',
+      'Press button',
+      'Go back',
     ]);
   });
 });

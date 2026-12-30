@@ -39,5 +39,5 @@ test('each keyboard action is reported as a step', async () => {
   await keyboard.isVisible();
   await keyboard.hide();
 
-  expect(stepTitles).toEqual(['keyboard.isVisible()', 'keyboard.hide()']);
+  expect(stepTitles).toEqual(['Check keyboard is visible', 'Hide keyboard']);
 });
