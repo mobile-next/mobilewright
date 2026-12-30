@@ -58,18 +58,33 @@ type JsonTestResult = {
 };
 
 type JsonTest = {
+  projectName?: string;
   results: JsonTestResult[];
 };
 
 type JsonSpec = {
   id: string;
+  title?: string;
   tests: JsonTest[];
 };
 
 type JsonSuite = {
+  title?: string;
   suites?: JsonSuite[];
   specs?: JsonSpec[];
 };
+
+/** The snippet of a step the JSON report keeps, and of the steps it keeps below it. */
+type StepSnippet = {
+  snippet: string;
+  steps: StepSnippet[];
+};
+
+// The only step category Playwright's JSON reporter writes, at every level
+// (_serializeTestResult and _serializeTestStep in its json reporter).
+const JSON_REPORT_STEP_CATEGORY = 'test.step';
+
+const TITLE_PATH_SEPARATOR = '\u0000';
 
 type JsonReport = {
   suites?: JsonSuite[];
@@ -99,7 +114,10 @@ export class MobileNextTestObserver implements TestObserver {
    */
   private liveTestResultId: Promise<string | undefined> = Promise.resolve(undefined);
   private readonly options: MobileNextTestObserverOptions;
-  private readonly snippetsByKey = new Map<string, string[]>();
+  /** Snippets of each attempt, by the test's place in the report (project, file, describes, title). */
+  private readonly snippetsByTitlePath = new Map<string, StepSnippet[]>();
+  /** The same, by test id: reports without titles or project names are matched this way. */
+  private readonly snippetsById = new Map<string, StepSnippet[]>();
   private readonly sourceCache = new Map<string, string[]>();
 
   constructor(options: MobileNextTestObserverOptions) {
@@ -148,7 +166,10 @@ export class MobileNextTestObserver implements TestObserver {
     if (result.status === 'failed' || result.status === 'timedOut') {
       this.hasFailed = true;
     }
-    this.snippetsByKey.set(`${test.id}:${result.retry}`, this.collectSnippets(result.steps));
+    const snippets = this.collectSnippets(result.steps);
+    // titlePath starts with the root suite's empty title; the report has no such level.
+    this.snippetsByTitlePath.set(attemptKey(test.titlePath.slice(1), result.retry), snippets);
+    this.snippetsById.set(`${test.id}:${result.retry}`, snippets);
   }
 
   async onRunEnd(result: RunResultInfo): Promise<void> {
@@ -213,20 +234,16 @@ export class MobileNextTestObserver implements TestObserver {
     });
   }
 
-  // Post-order traversal of the slim step tree — children before parent,
-  // matching the completion order Playwright's own onStepEnd produced.
-  private collectSnippets(steps: TestStepInfo[]): string[] {
-    const snippets: string[] = [];
-    const walk = (nodes: TestStepInfo[]): void => {
-      for (const step of nodes) {
-        walk(step.steps);
-        if (step.category === 'test.step') {
-          snippets.push(step.location ? this.extractSnippet(step.location) : '');
-        }
-      }
-    };
-    walk(steps);
-    return snippets;
+  // Keeps the steps the JSON report keeps, in its order, so the two trees line up.
+  // A step outside that category is dropped with everything below it: hooks and
+  // fixtures, and the steps a beforeEach ran inside them.
+  private collectSnippets(steps: TestStepInfo[]): StepSnippet[] {
+    return steps
+      .filter((step) => step.category === JSON_REPORT_STEP_CATEGORY)
+      .map((step) => ({
+        snippet: step.location ? this.extractSnippet(step.location) : '',
+        steps: this.collectSnippets(step.steps),
+      }));
   }
 
   private extractSnippet(location: SourceLocation): string {
@@ -260,36 +277,53 @@ export class MobileNextTestObserver implements TestObserver {
 
   private injectSnippets(report: JsonReport): void {
     for (const suite of report.suites ?? []) {
-      this.walkSuite(suite);
+      this.walkSuite(suite, []);
     }
   }
 
-  private walkSuite(suite: JsonSuite): void {
+  private walkSuite(suite: JsonSuite, parentTitles: string[]): void {
+    const titles = [...parentTitles, suite.title ?? ''];
     for (const sub of suite.suites ?? []) {
-      this.walkSuite(sub);
+      this.walkSuite(sub, titles);
     }
     for (const spec of suite.specs ?? []) {
       for (const test of spec.tests) {
         for (const result of test.results) {
-          const snippets = this.snippetsByKey.get(`${spec.id}:${result.retry}`);
+          const snippets = this.snippetsFor(spec, test, result, titles);
           if (result.steps?.length && snippets?.length) {
-            this.walkSteps(result.steps, snippets.slice());
+            this.walkSteps(result.steps, snippets);
           }
         }
       }
     }
   }
 
-  // Post-order traversal: children before parent — matches the snippet collection order.
-  private walkSteps(steps: JsonStep[], queue: string[]): void {
-    for (const step of steps) {
-      if (step.steps?.length) {
-        this.walkSteps(step.steps, queue);
-      }
-      const snippet = queue.shift();
-      if (snippet) {
-        step.snippet = snippet;
-      }
-    }
+  // The report merges the projects of a spec under the first project's id, so the id
+  // alone would give every project the first one's snippets. The title path, which
+  // starts with the project, tells them apart.
+  private snippetsFor(spec: JsonSpec, test: JsonTest, result: JsonTestResult, suiteTitles: string[]): StepSnippet[] | undefined {
+    const titlePath = [test.projectName ?? '', ...suiteTitles, spec.title ?? ''];
+    const byTitlePath = this.snippetsByTitlePath.get(attemptKey(titlePath, result.retry));
+    return byTitlePath ?? this.snippetsById.get(`${spec.id}:${result.retry}`);
   }
+
+  // Both trees hold the same steps in the same order: pair them by position at each level.
+  private walkSteps(steps: JsonStep[], snippets: StepSnippet[]): void {
+    steps.forEach((step, index) => {
+      const match = snippets[index];
+      if (!match) {
+        return;
+      }
+      if (match.snippet) {
+        step.snippet = match.snippet;
+      }
+      if (step.steps?.length) {
+        this.walkSteps(step.steps, match.steps);
+      }
+    });
+  }
+}
+
+function attemptKey(titlePath: string[], retry: number): string {
+  return `${titlePath.join(TITLE_PATH_SEPARATOR)}:${retry}`;
 }

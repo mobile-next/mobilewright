@@ -340,6 +340,165 @@ test('injects extracted source snippets into the uploaded report at the matching
   rmSync(sourceDir, { recursive: true });
 });
 
+type UploadedSnippetStep = { title: string; snippet?: string; steps?: UploadedSnippetStep[] };
+type UploadedSnippetReport = {
+  suites: Array<{ specs: Array<{ tests: Array<{ results: Array<{ steps: UploadedSnippetStep[] }> }> }> }>;
+};
+
+/** A step the reporter saw, located at a 1-based line of `file`. */
+function stepAt(file: string, line: number, title: string, category = 'test.step', steps: TestStepInfo[] = []): TestStepInfo {
+  return { title, category, duration: 5, location: { file, line, column: 1 }, steps };
+}
+
+function writeSourceFile(lines: string[]): { file: string; cleanup: () => void } {
+  const dir = mkdtempSync(join(tmpdir(), 'mw-observer-src-'));
+  const file = join(dir, 'example.spec.ts');
+  writeFileSync(file, lines.join('\n'));
+  return { file, cleanup: () => rmSync(dir, { recursive: true }) };
+}
+
+/** Runs the observer over the given tests and returns the report it uploads. */
+async function uploadedReportFor(
+  report: unknown,
+  ended: Array<{ test: TestInfo; steps: TestStepInfo[] }>,
+): Promise<UploadedSnippetReport> {
+  const { path, cleanup } = makeTempResultsFile(JSON.stringify(report));
+  const spies = makeLiveSpies({ createFails: true });
+  const observer = new MobileNextTestObserver({
+    apiKey: 'key',
+    testResult: { uploadReport: 'on' },
+    _createFn: spies.createFn,
+    _uploadFn: spies.uploadFn,
+  });
+
+  await observer.onRunStart({ totalTests: ended.length });
+  for (const { test: endedTest, steps } of ended) {
+    observer.onTestEnd(endedTest, { status: 'passed', retry: 0, duration: 5, errors: [], steps });
+  }
+  await observer.onRunEnd(runResultReadingFile(path));
+  cleanup();
+
+  return spies.uploaded[0]!.report as unknown as UploadedSnippetReport;
+}
+
+test('gives each step its own snippet when a beforeEach hook ran steps first', async () => {
+  const source = writeSourceFile([
+    'test.beforeEach(async () => {',
+    '  await device.openUrl(URL);',
+    '});',
+    'test(\'taps\', async () => {',
+    '  await device.route(API, handler);',
+    '  await button.tap();',
+    '});',
+  ]);
+
+  // Playwright's JSON report leaves out the hook and the steps inside it.
+  const report = {
+    suites: [{
+      title: 'example.spec.ts',
+      specs: [{
+        id: 'spec-1',
+        title: 'taps',
+        tests: [{
+          projectName: 'android',
+          results: [{ retry: 0, steps: [{ title: 'device.route()', duration: 5 }, { title: 'locator.tap()', duration: 5 }] }],
+        }],
+      }],
+    }],
+  };
+  const beforeHooks = stepAt(source.file, 1, 'Before Hooks', 'hook', [
+    stepAt(source.file, 1, 'beforeEach hook', 'hook', [stepAt(source.file, 2, 'device.openUrl()')]),
+  ]);
+  const steps = [beforeHooks, stepAt(source.file, 5, 'device.route()'), stepAt(source.file, 6, 'locator.tap()')];
+
+  const uploaded = await uploadedReportFor(report, [
+    { test: { id: 'spec-1', title: 'taps', titlePath: ['', 'android', 'example.spec.ts', 'taps'] }, steps },
+  ]);
+  source.cleanup();
+
+  const [routeStep, tapStep] = uploaded.suites[0]!.specs[0]!.tests[0]!.results[0]!.steps;
+  expect(routeStep!.snippet).toContain('> 5 |   await device.route(API, handler);');
+  expect(tapStep!.snippet).toContain('> 6 |   await button.tap();');
+});
+
+test('gives nested steps their own snippets, skipping expect and API steps between them', async () => {
+  const source = writeSourceFile([
+    'test(\'nests\', async () => {',
+    '  await test.step(\'outer\', async () => {',
+    '    await expect(1).toBe(1);',
+    '    await button.tap();',
+    '  });',
+    '});',
+  ]);
+
+  const report = {
+    suites: [{
+      title: 'example.spec.ts',
+      specs: [{
+        id: 'spec-1',
+        title: 'nests',
+        tests: [{
+          projectName: 'android',
+          results: [{ retry: 0, steps: [{ title: 'outer', duration: 5, steps: [{ title: 'locator.tap()', duration: 5 }] }] }],
+        }],
+      }],
+    }],
+  };
+  const outer = stepAt(source.file, 2, 'outer', 'test.step', [
+    stepAt(source.file, 3, 'toBe', 'expect'),
+    stepAt(source.file, 4, 'locator.tap()'),
+  ]);
+
+  const uploaded = await uploadedReportFor(report, [
+    { test: { id: 'spec-1', title: 'nests', titlePath: ['', 'android', 'example.spec.ts', 'nests'] }, steps: [outer] },
+  ]);
+  source.cleanup();
+
+  const outerStep = uploaded.suites[0]!.specs[0]!.tests[0]!.results[0]!.steps[0]!;
+  expect(outerStep.snippet).toContain('> 2 |   await test.step(\'outer\', async () => {');
+  expect(outerStep.steps![0]!.snippet).toContain('> 4 |     await button.tap();');
+});
+
+test('gives each project its own snippets when one spec ran on two projects', async () => {
+  const source = writeSourceFile([
+    'test(\'taps\', async () => {',
+    '  if (android) await androidButton.tap();',
+    '  if (ios) await iosButton.tap();',
+    '});',
+  ]);
+
+  // Playwright's JSON report merges the projects of a spec under the first project's id.
+  const report = {
+    suites: [{
+      title: 'example.spec.ts',
+      specs: [{
+        id: 'id-android',
+        title: 'taps',
+        tests: [
+          { projectName: 'android', results: [{ retry: 0, steps: [{ title: 'locator.tap()', duration: 5 }] }] },
+          { projectName: 'ios', results: [{ retry: 0, steps: [{ title: 'locator.tap()', duration: 5 }] }] },
+        ],
+      }],
+    }],
+  };
+
+  const uploaded = await uploadedReportFor(report, [
+    {
+      test: { id: 'id-android', title: 'taps', titlePath: ['', 'android', 'example.spec.ts', 'taps'] },
+      steps: [stepAt(source.file, 2, 'locator.tap()')],
+    },
+    {
+      test: { id: 'id-ios', title: 'taps', titlePath: ['', 'ios', 'example.spec.ts', 'taps'] },
+      steps: [stepAt(source.file, 3, 'locator.tap()')],
+    },
+  ]);
+  source.cleanup();
+
+  const [androidTest, iosTest] = uploaded.suites[0]!.specs[0]!.tests;
+  expect(androidTest!.results[0]!.steps[0]!.snippet).toContain('> 2 |   if (android) await androidButton.tap();');
+  expect(iosTest!.results[0]!.steps[0]!.snippet).toContain('> 3 |   if (ios) await iosButton.tap();');
+});
+
 type LiveSpies = {
   created: CreateTestResultParams[];
   finished: FinishTestResultParams[];
