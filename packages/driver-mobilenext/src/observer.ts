@@ -114,7 +114,7 @@ export class MobileNextTestObserver implements TestObserver {
    */
   private liveTestResultId: Promise<string | undefined> = Promise.resolve(undefined);
   private readonly options: MobileNextTestObserverOptions;
-  /** Snippets of each attempt, by the test's place in the report (project, file, describes, title). */
+  /** Snippets of each attempt, by the test's place in the report (project, file, describes, title) and its repetition. */
   private readonly snippetsByTitlePath = new Map<string, StepSnippet[]>();
   /** The same, by test id: reports without titles or project names are matched this way. */
   private readonly snippetsById = new Map<string, StepSnippet[]>();
@@ -168,7 +168,7 @@ export class MobileNextTestObserver implements TestObserver {
     }
     const snippets = this.collectSnippets(result.steps);
     // titlePath starts with the root suite's empty title; the report has no such level.
-    this.snippetsByTitlePath.set(attemptKey(test.titlePath.slice(1), result.retry), snippets);
+    this.snippetsByTitlePath.set(attemptKey(test.titlePath.slice(1), test.repeatEachIndex ?? 0, result.retry), snippets);
     this.snippetsById.set(`${test.id}:${result.retry}`, snippets);
   }
 
@@ -287,9 +287,16 @@ export class MobileNextTestObserver implements TestObserver {
       this.walkSuite(sub, titles);
     }
     for (const spec of suite.specs ?? []) {
+      // With repeatEach the report lists a project's repetitions in order under one spec,
+      // and says nothing else to tell them apart.
+      const repetitionsSeen = new Map<string, number>();
       for (const test of spec.tests) {
+        const project = test.projectName ?? '';
+        const repeatEachIndex = repetitionsSeen.get(project) ?? 0;
+        repetitionsSeen.set(project, repeatEachIndex + 1);
+
         for (const result of test.results) {
-          const snippets = this.snippetsFor(spec, test, result, titles);
+          const snippets = this.snippetsFor(spec, test, result, titles, repeatEachIndex);
           if (result.steps?.length && snippets?.length) {
             this.walkSteps(result.steps, snippets);
           }
@@ -301,9 +308,15 @@ export class MobileNextTestObserver implements TestObserver {
   // The report merges the projects of a spec under the first project's id, so the id
   // alone would give every project the first one's snippets. The title path, which
   // starts with the project, tells them apart.
-  private snippetsFor(spec: JsonSpec, test: JsonTest, result: JsonTestResult, suiteTitles: string[]): StepSnippet[] | undefined {
+  private snippetsFor(
+    spec: JsonSpec,
+    test: JsonTest,
+    result: JsonTestResult,
+    suiteTitles: string[],
+    repeatEachIndex: number,
+  ): StepSnippet[] | undefined {
     const titlePath = [test.projectName ?? '', ...suiteTitles, spec.title ?? ''];
-    const byTitlePath = this.snippetsByTitlePath.get(attemptKey(titlePath, result.retry));
+    const byTitlePath = this.snippetsByTitlePath.get(attemptKey(titlePath, repeatEachIndex, result.retry));
     return byTitlePath ?? this.snippetsById.get(`${spec.id}:${result.retry}`);
   }
 
@@ -324,6 +337,6 @@ export class MobileNextTestObserver implements TestObserver {
   }
 }
 
-function attemptKey(titlePath: string[], retry: number): string {
-  return `${titlePath.join(TITLE_PATH_SEPARATOR)}:${retry}`;
+function attemptKey(titlePath: string[], repeatEachIndex: number, retry: number): string {
+  return `${titlePath.join(TITLE_PATH_SEPARATOR)}:${repeatEachIndex}:${retry}`;
 }

@@ -499,6 +499,40 @@ test('gives each project its own snippets when one spec ran on two projects', as
   expect(iosTest!.results[0]!.steps[0]!.snippet).toContain('> 3 |   if (ios) await iosButton.tap();');
 });
 
+test('keeps the snippets of each repetition when a test runs with repeatEach', async () => {
+  const source = writeSourceFile([
+    'test(\'taps\', async () => {',
+    '  await button.tap();',
+    '});',
+  ]);
+
+  // Repetitions share project, titles and retry; the report lists them in order under one spec.
+  const report = {
+    suites: [{
+      title: 'example.spec.ts',
+      specs: [{
+        id: 'id-repeat-0',
+        title: 'taps',
+        tests: [
+          { projectName: 'android', results: [{ retry: 0, steps: [{ title: 'locator.tap()', duration: 5 }] }] },
+          { projectName: 'android', results: [{ retry: 0 }] },
+        ],
+      }],
+    }],
+  };
+  const titlePath = ['', 'android', 'example.spec.ts', 'taps'];
+
+  // The second repetition failed before any step, and ended last.
+  const uploaded = await uploadedReportFor(report, [
+    { test: { id: 'id-repeat-0', title: 'taps', titlePath, repeatEachIndex: 0 }, steps: [stepAt(source.file, 2, 'locator.tap()')] },
+    { test: { id: 'id-repeat-1', title: 'taps', titlePath, repeatEachIndex: 1 }, steps: [] },
+  ]);
+  source.cleanup();
+
+  const firstRepetition = uploaded.suites[0]!.specs[0]!.tests[0]!;
+  expect(firstRepetition.results[0]!.steps[0]!.snippet).toContain('> 2 |   await button.tap();');
+});
+
 type LiveSpies = {
   created: CreateTestResultParams[];
   finished: FinishTestResultParams[];

@@ -56,12 +56,13 @@ function fakeSuite(testCount: number): Suite {
   return { allTests: () => new Array(testCount).fill({}) } as unknown as Suite;
 }
 
-function fakeTestCase(overrides: Partial<{ id: string; title: string; titlePath: string[] }> = {}): TestCase {
+function fakeTestCase(overrides: Partial<{ id: string; title: string; titlePath: string[]; repeatEachIndex: number }> = {}): TestCase {
   const titlePath = overrides.titlePath ?? ['example.spec.ts', 'suite', 'a test'];
   return {
     id: overrides.id ?? 'test-1',
     title: overrides.title ?? 'a test',
     titlePath: () => titlePath,
+    repeatEachIndex: overrides.repeatEachIndex ?? 0,
     location: { file: 'example.spec.ts', line: 5, column: 3 },
   } as unknown as TestCase;
 }
@@ -166,7 +167,7 @@ test('onTestEnd maps the test case and result into the slim protocol shapes', ()
   const reporter = new ObserverReporter();
   const innerStep = fakeStep({ title: 'inner', duration: 3 });
   const outerStep = fakeStep({ title: 'outer', duration: 10, steps: [innerStep], error: { message: 'boom' } });
-  const testCase = fakeTestCase({ id: 'spec-1', title: 'does a thing', titlePath: ['file.spec.ts', 'does a thing'] });
+  const testCase = fakeTestCase({ id: 'spec-1', title: 'does a thing', titlePath: ['file.spec.ts', 'does a thing'], repeatEachIndex: 2 });
   const result = fakeTestResult({ status: 'failed', retry: 1, duration: 50, errors: [{ message: 'oops' }], steps: [outerStep] });
 
   reporter.onTestEnd(testCase, result);
@@ -176,6 +177,7 @@ test('onTestEnd maps the test case and result into the slim protocol shapes', ()
   expect(recorded.test.id).toBe('spec-1');
   expect(recorded.test.title).toBe('does a thing');
   expect(recorded.test.titlePath).toEqual(['file.spec.ts', 'does a thing']);
+  expect(recorded.test.repeatEachIndex).toBe(2);
   expect(recorded.result.status).toBe('failed');
   expect(recorded.result.retry).toBe(1);
   expect(recorded.result.errors).toEqual(['oops']);
