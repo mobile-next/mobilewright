@@ -68,6 +68,10 @@ test.describe('Locator.toString()', () => {
     expect(root.getByText('it\'s a \\ path').toString()).toBe('getByText(\'it\\\'s a \\\\ path\')');
   });
 
+  test('escapes line breaks, so the text stays on one line', () => {
+    expect(root.getByText('Line 1\nLine 2\r\n').toString()).toBe('getByText(\'Line 1\\nLine 2\\r\\n\')');
+  });
+
   test('joins chained locators with a dot', () => {
     expect(root.getByTestId('list').getByText('Row').toString()).toBe('getByTestId(\'list\').getByText(\'Row\')');
   });

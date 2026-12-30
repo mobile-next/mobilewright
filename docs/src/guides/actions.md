@@ -164,6 +164,6 @@ Every action and assertion is a step in the test report. A step has a short titl
 
 Title and subtitle are Playwright's own step fields, so Playwright's HTML report and trace viewer show both. A reporter that reads only the title shows `Tap` without the locator.
 
-The subtitle is the locator as the test wrote it, not the element that was found. URLs and bundle ids are reported as given, so keep secrets out of deep links, or build them from a value the report never sees.
+The subtitle is the locator as the test wrote it, not the element that was found. Locators inside a webview are the exception: their subtitle is the selector Playwright resolves, such as `internal:role=button[name="OK"i]`, not the `getByRole()` call. URLs and bundle ids are reported as given, so keep secrets out of deep links, or build them from a value the report never sees.
 
-`locator.toString()` returns the same text as the subtitle.
+`locator.toString()` returns the same text as the subtitle, for webview locators too.

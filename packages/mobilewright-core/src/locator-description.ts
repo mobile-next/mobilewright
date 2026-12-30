@@ -69,5 +69,11 @@ function quoted(value: string | RegExp): string {
   if (value instanceof RegExp) {
     return String(value);
   }
-  return `'${value.replace(/\\/g, '\\\\').replace(/'/g, '\\\'')}'`;
+  // Escaped as a JavaScript string, so the description can be pasted back into a test.
+  const escaped = value
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, '\\\'')
+    .replace(/\n/g, '\\n')
+    .replace(/\r/g, '\\r');
+  return `'${escaped}'`;
 }
