@@ -148,7 +148,7 @@ The test runner connects the device and launches the app, so the test has no `dr
 | `element.is_displayed()` | In `assert element.is_displayed()`: `await expect(locator).toBeVisible()`. In an `if`, or where the test expects `False`: `await locator.isVisible()`, which returns a boolean. It looks at the screen once and doesn't wait: to wait, pass `{ timeout }`. |
 | `WebDriverWait(driver, 10).until(...)` | Delete it, or replace it with an `expect()` on the condition (section 6). |
 | `time.sleep(2)` | An `expect()` or `expect.poll()` on what the sleep waits for (section 6). |
-| `driver.implicitly_wait(...)` | Delete it. |
+| `driver.implicitly_wait(...)` | Delete it. Actions and `expect()` wait. `isVisible()` doesn't: where an `if` depends on the implicit wait, pass the same time, such as `isVisible({ timeout: 2_000 })` for `implicitly_wait(2)`. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
 | `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |

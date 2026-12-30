@@ -173,7 +173,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `assertTrue: ${expression}` | `expect(expression).toBeTruthy()`. For a comparison such as `${maestro.copiedText == '1'}`, use `expect(text).toBe('1')`: the error then shows the two values. |
 | `extendedWaitUntil` with `visible` and `timeout` | `await expect(locator).toBeVisible({ timeout: 10_000 })` |
 | `extendedWaitUntil` with `notVisible` | `await expect(locator).toBeHidden({ timeout: 10_000 })` |
-| `waitForAnimationToEnd` | Delete it. An action waits until its element is stable. To stop system animations, set `use.animations: 'off'` in the config. |
+| `waitForAnimationToEnd` | Delete it if an action comes next: an action waits until its element is stable. If a screenshot comes next, first wait with an `expect()` for an element of the final screen, and tell the user. To stop system animations, set `use.animations: 'off'` in the config. |
 | `scrollUntilVisible` with `direction: DOWN`, or no direction | `await locator.scrollIntoViewIfNeeded()` |
 | `scrollUntilVisible` with `direction: UP` | `await locator.scrollIntoViewIfNeeded({ direction: 'down' })`. The Mobilewright direction is the direction of the swipe. |
 | `scrollUntilVisible` with `timeout` | The limit is a number of swipes, not a time: `scrollIntoViewIfNeeded({ maxSwipes: 20 })`. The default is 10. |
@@ -291,6 +291,7 @@ Add a separate CI job for the Mobilewright tests, in the CI system the Maestro j
 
 - Don't change how the Maestro job builds or tests the app.
 - Use the same app build as the Maestro job, and don't build the app twice. If you can't get the build, stop and tell the user.
+- The new job needs its own device, because Mobilewright doesn't start one. Use the same steps as the Maestro job to start the simulator or emulator.
 - The Mobilewright job must also run when the Maestro flows fail.
 - Run `npm ci` and `npx mobilewright test` in `mobilewright/`. Set `reporter: [['list'], ['html']]` in the config, not `--reporter` on the command line: the flag replaces every configured reporter.
 - Set each environment variable that the tests read (section 8) in the `env` of the Mobilewright job. Take the secrets from the secret store of the CI system, and don't write their values into the workflow file. The `-e` values of the Maestro job don't reach this job.
