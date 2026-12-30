@@ -95,6 +95,11 @@ const sidebars = {
       ],
     },
     'changelog',
+    {
+      type: 'link',
+      label: 'Community (Slack)',
+      href: 'https://mobilenext.ai/join-slack',
+    },
   ],
 };
 
