@@ -101,7 +101,7 @@ test.describe('web assertions route through the injected expect()', () => {
     const loc = webLocator(session);
     loc._stepFn = stepFn;
     await expect(loc).toBeVisible();
-    playwrightExpect(titles).toContain('expect.toBeVisible()');
+    playwrightExpect(titles).toContain('Expect "toBeVisible"');
   });
 });
 

@@ -272,6 +272,16 @@ test.describe('webViewBridge', () => {
   });
 });
 
+test('networkBridge sends its calls with the device id', async () => {
+  const { driver, calls } = driverWithRpc({ 'device.network.enable': { sessionId: 's1' }, 'device.network.poll': { events: [], cursor: 0 } });
+
+  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onSessionLost: () => {} });
+  await session.close();
+
+  expect(calls[0]).toEqual({ method: 'device.network.enable', params: { deviceId: 'cloud-device', bundleId: 'com.example.app' } });
+  expect(calls.at(-1)).toEqual({ method: 'device.network.disable', params: { deviceId: 'cloud-device', sessionId: 's1' } });
+});
+
 test('applyDeviceSettings() sends device.settings.apply with the settings and device id', async () => {
   const { driver, calls } = driverWithRpc({});
 

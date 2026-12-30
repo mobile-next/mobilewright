@@ -1,9 +1,15 @@
 import type { MobilewrightDriver, ViewNode, Bounds, SwipeDirection, ScreenSize } from '@mobilewright/protocol';
 import { queryAll, matchesRole, type LocatorStrategy, type Role } from './query-engine.js';
 import { sleep } from './sleep.js';
-import { runStep, typedTextInTitle, type StepLocation } from './stackTrace.js';
+import { runStep, typedTextInTitle, type StepDetails, type StepLocation } from './stackTrace.js';
+import { describeStrategy } from './locator-description.js';
 
-export type StepFn = (title: string, fn: () => Promise<unknown>, location: StepLocation | undefined) => Promise<unknown>;
+export type StepFn = (
+  title: string,
+  fn: () => Promise<unknown>,
+  location: StepLocation | undefined,
+  details?: StepDetails,
+) => Promise<unknown>;
 
 /** Element states that require the element to exist (unlike visibility). */
 export type ElementState = 'enabled' | 'checked' | 'focused' | 'selected';
@@ -62,8 +68,15 @@ export class Locator {
     return this.options.expectTimeout;
   }
 
-  protected async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
-    return runStep(this._stepFn, title, fn);
+  /** The locator as the test wrote it, e.g. `getByRole('button', { name: 'OK' })`. Like Playwright's locator.toString(). */
+  toString(): string {
+    return describeStrategy(this.strategy);
+  }
+
+  // A step on this locator: the locator is the step's subtitle, so reports show what was acted on.
+  protected async _step<T>(title: string, fn: () => Promise<T>, params: Record<string, unknown> = {}): Promise<T> {
+    const locator = this.toString();
+    return runStep(this._stepFn, title, fn, { subtitle: locator, params: { locator, ...params } });
   }
 
   // ─── Chaining ────────────────────────────────────────────────
@@ -163,13 +176,13 @@ export class Locator {
   // ─── Actions ─────────────────────────────────────────────────
 
   async tap(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.tap()', async () => {
+    return this._step('Tap', async () => {
       await this._resolveAndTap(opts?.timeout);
     });
   }
 
   async doubleTap(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.doubleTap()', async () => {
+    return this._step('Double tap', async () => {
       const node = await this.resolveActionable(opts?.timeout);
       const { x, y } = centerOf(node.bounds);
       await this.driver.doubleTap(x, y);
@@ -177,7 +190,7 @@ export class Locator {
   }
 
   async longPress(opts?: { timeout?: number; duration?: number }): Promise<void> {
-    return this._step('locator.longPress()', async () => {
+    return this._step('Long press', async () => {
       const node = await this.resolveActionable(opts?.timeout);
       const { x, y } = centerOf(node.bounds);
       await this.driver.longPress(x, y, opts?.duration);
@@ -186,17 +199,17 @@ export class Locator {
 
   /** Ensure a checkbox, radio button or switch is checked (Playwright's locator.check()). */
   async check(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.check()', () => this._setChecked(true, opts?.timeout));
+    return this._step('Check', () => this._setChecked(true, opts?.timeout));
   }
 
   /** Ensure a checkbox, radio button or switch is unchecked (Playwright's locator.uncheck()). */
   async uncheck(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.uncheck()', () => this._setChecked(false, opts?.timeout));
+    return this._step('Uncheck', () => this._setChecked(false, opts?.timeout));
   }
 
   /** Check or uncheck depending on `checked` (Playwright's locator.setChecked()). */
   async setChecked(checked: boolean, opts?: { timeout?: number }): Promise<void> {
-    return this._step(`locator.setChecked(${checked})`, () => this._setChecked(checked, opts?.timeout));
+    return this._step(checked ? 'Check' : 'Uncheck', () => this._setChecked(checked, opts?.timeout));
   }
 
   // Playwright semantics: no-op when already in the wanted state, otherwise
@@ -238,11 +251,12 @@ export class Locator {
   }
 
   async clear(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.clear()', () => this._tapAndFill('', opts?.timeout));
+    return this._step('Clear', () => this._tapAndFill('', opts?.timeout));
   }
 
   async fill(text: string, opts?: FillOptions): Promise<void> {
-    return this._step(`locator.fill(${typedTextInTitle(text, opts?.mask)})`, () => this._tapAndFill(text, opts?.timeout));
+    const typed = typedTextInTitle(text, opts?.mask);
+    return this._step(`Fill ${typed}`, () => this._tapAndFill(text, opts?.timeout), { value: opts?.mask ? typed : text });
   }
 
   /** Resolve the element, tap its center to focus/activate it, and return the node. */
@@ -271,14 +285,14 @@ export class Locator {
   }
 
   async screenshot(opts?: { timeout?: number }): Promise<Buffer> {
-    return this._step('locator.screenshot()', async () => {
+    return this._step('Screenshot', async () => {
       const node = await this.resolveVisible(opts?.timeout);
       return this.driver.screenshot({ clip: node.bounds });
     });
   }
 
   async swipe(opts: { direction: SwipeDirection; timeout?: number }): Promise<void> {
-    return this._step(`locator.swipe(${opts.direction})`, async () => {
+    return this._step(`Swipe ${opts.direction}`, async () => {
       const node = await this.resolveActionable(opts.timeout);
       const { x, y } = centerOf(node.bounds);
       await this.driver.swipe(opts.direction, { startX: x, startY: y });
@@ -286,7 +300,7 @@ export class Locator {
   }
 
   async scrollIntoViewIfNeeded(opts?: ScrollIntoViewOptions): Promise<void> {
-    return this._step('locator.scrollIntoViewIfNeeded()', async () => {
+    return this._step('Scroll into view', async () => {
       const maxSwipes = opts?.maxSwipes ?? 10;
       const direction: SwipeDirection = opts?.direction ?? 'up';
       const screenSize = await this.driver.getScreenSize();

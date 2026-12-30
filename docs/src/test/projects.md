@@ -56,7 +56,7 @@ The `use` block inside each project accepts the same options as the top-level co
 |--------|-------------|
 | `platform` | `'ios'` or `'android'` |
 | `bundleId` | App bundle identifier |
-| `installApps` | APK or IPA/ZIP path(s) to install before tests run |
+| `installApps` | Paths of the app files to install before tests run. On a local device: a `.zip` of the `.app` for an iOS simulator, an `.ipa` for a real iPhone or iPad, an `.apk` for Android. See [the file type that your device accepts](../getting-started/intro.md#use-the-file-type-that-your-device-accepts) |
 | `deviceId` | Exact device ID to pin this project to (local drivers only) |
 | `deviceName` | Regex to match a specific device |
 | `deviceType` | `'simulator'`, `'emulator'` or `'real'` |

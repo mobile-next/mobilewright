@@ -87,7 +87,7 @@ test.describe('expect(promise).rejects', () => {
     expect(recorded).toHaveLength(1);
   });
 
-  test('reports one step titled expect.rejects.toThrow()', async () => {
+  test('reports one step titled after the matcher', async () => {
     const { stepFn, titles } = recordingStepFn();
     setDefaultStepFn(stepFn);
     try {
@@ -95,7 +95,7 @@ test.describe('expect(promise).rejects', () => {
     } finally {
       setDefaultStepFn(null);
     }
-    expect(titles).toEqual(['expect.rejects.toThrow()']);
+    expect(titles).toEqual(['Expect "rejects.toThrow"']);
   });
 });
 
@@ -192,7 +192,7 @@ test.describe('expect.poll', () => {
     } finally {
       setDefaultStepFn(null);
     }
-    expect(titles).toEqual(['expect.poll.toBe()', 'expect.poll.not.toBe()']);
+    expect(titles).toEqual(['Expect "poll toBe"', 'Expect "poll not toBe"']);
   });
 
   test('timeout: 0 keeps polling with no time limit', async () => {
@@ -225,7 +225,7 @@ test.describe('expect.poll', () => {
     expect(recorded[0].message).toContain('Timeout 100ms exceeded');
   });
 
-  test('soft poll reports a step titled expect.soft.poll', async () => {
+  test('soft poll reports a step titled soft poll', async () => {
     const { stepFn, titles } = recordingStepFn();
     setDefaultStepFn(stepFn);
     try {
@@ -233,7 +233,7 @@ test.describe('expect.poll', () => {
     } finally {
       setDefaultStepFn(null);
     }
-    expect(titles).toEqual(['expect.soft.poll.toBe()']);
+    expect(titles).toEqual(['Expect "soft poll toBe"']);
   });
 
   test('is not mistaken for a promise when awaited by accident', async () => {
