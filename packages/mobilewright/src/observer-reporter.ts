@@ -42,6 +42,7 @@ function toTestInfo(test: TestCase): TestInfo {
     id: test.id,
     title: test.title,
     titlePath: test.titlePath(),
+    repeatEachIndex: test.repeatEachIndex,
     ...(test.location !== undefined && { location: test.location }),
   };
 }

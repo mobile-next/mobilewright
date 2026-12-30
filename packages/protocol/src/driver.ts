@@ -329,6 +329,11 @@ export interface TestInfo {
    * entry distinguishes e.g. ios/android runs of the same test.
    */
   titlePath: string[];
+  /**
+   * Which repetition of the test this is, from 0, when it runs with `repeatEach`
+   * (Playwright's `TestCase.repeatEachIndex`). Repetitions share title path and retry.
+   */
+  repeatEachIndex?: number;
   location?: SourceLocation;
 }
 
