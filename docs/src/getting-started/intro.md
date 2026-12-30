@@ -118,7 +118,7 @@ Start one of them by name:
 "$ANDROID_HOME/emulator/emulator" -avd Pixel_7_Pro
 ```
 
-The `emulator` command keeps running until you close the emulator, so use a second terminal for the next steps. If the list is empty, create a virtual device in the **Device Manager** of Android Studio.
+The `emulator` command keeps running until you close the emulator, so use a second terminal for the next steps. If the file does not exist, install **Android Emulator** in the **SDK Manager** of Android Studio, on the **SDK Tools** tab. If the list is empty, create a virtual device in the **Device Manager** of Android Studio.
 
 ### Connect a real device
 
@@ -140,7 +140,13 @@ Pixel_7_Pro                             Pixel 7 Pro              android   emula
 A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D    iPhone 17                ios       simulator   online
 ```
 
-A simulator or an emulator is ready when its state is `online`. The first boot of an emulator can take more than a minute. If the device is missing from the list, wait, then run the command again.
+A simulator is ready when its state is `online`. An emulator can show `online` before Android finishes the boot. The first boot can take more than a minute. The emulator is ready when this command prints `1`:
+
+```bash
+adb shell getprop sys.boot_completed
+```
+
+If the device is missing from the list, wait, then run `npx mobilewright devices` again.
 
 ## Installing Mobilewright
 
