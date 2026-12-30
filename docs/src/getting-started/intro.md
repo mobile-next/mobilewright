@@ -102,27 +102,27 @@ Boot one of them by name:
 xcrun simctl boot "iPhone 17"
 ```
 
-`simctl boot` starts the simulator without a window. If the name appears under more than one iOS version, use the identifier in place of the name. The identifier is the first value in parentheses on each line of the list.
+`simctl boot` starts the simulator without a window. If the name appears under more than one iOS version, use the identifier in place of the name. The identifier is the long value in parentheses just before the state, such as `A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D`.
 
 ### Start an Android emulator
 
 List your Android virtual devices:
 
 ```bash
-$ANDROID_HOME/emulator/emulator -list-avds
+"$ANDROID_HOME/emulator/emulator" -list-avds
 ```
 
 Start one of them by name:
 
 ```bash
-$ANDROID_HOME/emulator/emulator -avd Pixel_7_Pro
+"$ANDROID_HOME/emulator/emulator" -avd Pixel_7_Pro
 ```
 
 The `emulator` command keeps running until you close the emulator, so use a second terminal for the next steps. If the list is empty, create a virtual device in the **Device Manager** of Android Studio.
 
 ### Connect a real device
 
-- **Android:** Turn on USB debugging on the phone. Connect the phone with a USB cable. Run `adb devices`. The phone must show the state `device`.
+- **Android:** Turn on USB debugging on the phone. Connect the phone with a USB cable. Unlock the phone and accept the USB debugging prompt. Run `adb devices`. The phone must show the state `device`.
 - **iOS:** Connect the iPhone with a USB cable. Tap **Trust** on the iPhone. A real iPhone needs more setup than a simulator, so use a simulator for your first run.
 
 ### Check that Mobilewright sees the device
@@ -140,7 +140,7 @@ Pixel_7_Pro                             Pixel 7 Pro              android   emula
 A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D    iPhone 17                ios       simulator   online
 ```
 
-The device is ready when its state is `online`. The first boot of an emulator can take more than a minute. If the device is missing from the list, wait, then run the command again.
+A simulator or an emulator is ready when its state is `online`. The first boot of an emulator can take more than a minute. If the device is missing from the list, wait, then run the command again.
 
 ## Installing Mobilewright
 
