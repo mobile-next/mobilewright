@@ -48,8 +48,9 @@ const debug = createDebug('mw:test:fixtures');
 type PlaywrightTestFixturesWithoutScreen = Omit<PlaywrightTestArgs & PlaywrightTestOptions, 'screen'>;
 const base: TestType<PlaywrightTestFixturesWithoutScreen, PlaywrightWorkerArgs & PlaywrightWorkerOptions> = playwrightTest;
 
+// subtitle and params are test.step() options since Playwright 1.63, the oldest version supported.
 function createStepFn(): StepFn {
-  return (title, fn, location) => (base.step as any)(title, fn, { location });
+  return (title, fn, location, details) => base.step(title, fn, { location, ...details });
 }
 
 // same private Playwright API its own expect.soft goes through

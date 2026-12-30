@@ -19,7 +19,21 @@ export type StepLocation = { file: string; line: number; column: number };
 
 // Step reporter callback — structurally identical to locator.ts's StepFn,
 // declared here to keep this module free of a dependency on locator.ts.
-type StepReporter = (title: string, fn: () => Promise<unknown>, location: StepLocation | undefined) => Promise<unknown>;
+type StepReporter = (
+  title: string,
+  fn: () => Promise<unknown>,
+  location: StepLocation | undefined,
+  details?: StepDetails,
+) => Promise<unknown>;
+
+// What a step acted on, next to its title. The names are Playwright's: the `subtitle` and
+// `params` options of test.step() (since 1.63), which reports show beside the title.
+export type StepDetails = {
+  /** The target of the step: a locator, a URL, a bundle id. */
+  subtitle?: string;
+  /** The step's arguments by name, e.g. { locator, value }. */
+  params?: Record<string, unknown>;
+};
 
 // Run `fn` as a reporter step when a step function is set, capturing the
 // caller's source location; otherwise run it directly. Shared by Locator,
@@ -28,12 +42,13 @@ export function runStep<T>(
   stepFn: StepReporter | null | undefined,
   title: string,
   fn: () => Promise<T>,
+  details?: StepDetails,
 ): Promise<T> {
   if (!stepFn) {
     return fn();
   }
   const location = captureLocation();
-  return stepFn(title, fn as () => Promise<unknown>, location) as Promise<T>;
+  return stepFn(title, fn as () => Promise<unknown>, location, details) as Promise<T>;
 }
 
 // How typed text appears in a step title. Step titles are written to reports

@@ -126,8 +126,14 @@ export class MobileWebViewLocator {
     return this.derive(`${this.selector} >> ${childSelector}`);
   }
 
-  private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
-    return runStep(this._stepFn, title, fn);
+  /** The selector this locator resolves, as Playwright writes it internally. */
+  toString(): string {
+    return this.selector;
+  }
+
+  // A step on this locator: its selector is the step's subtitle, so reports show what was acted on.
+  private async _step<T>(title: string, fn: () => Promise<T>, params: Record<string, unknown> = {}): Promise<T> {
+    return runStep(this._stepFn, title, fn, { subtitle: this.selector, params: { locator: this.selector, ...params } });
   }
 
   // In-page expression built by `build` from the engine and document that own
@@ -400,11 +406,11 @@ export class MobileWebViewLocator {
   // gets trusted touch, pointer and click events. Needs a page from
   // screen.getByWebView().page(); click() stays a synthetic el.click().
   async tap(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.tap()', () => this.nativeTap(opts?.timeout ?? DEFAULT_TIMEOUT));
+    return this._step('Tap', () => this.nativeTap(opts?.timeout ?? DEFAULT_TIMEOUT));
   }
 
   async click(opts?: { timeout?: number }): Promise<void> {
-    return this._step('locator.click()', async () => {
+    return this._step('Click', async () => {
       await this.pollActionable(['visible', 'enabled'], opts?.timeout ?? DEFAULT_TIMEOUT);
       await this.actOnFirst('el.click();', 'locator.click()');
     });
@@ -413,7 +419,8 @@ export class MobileWebViewLocator {
   // Sets the value in-page, like Playwright's fill(): no tap, no keyboard. For
   // real key events, use pressSequentially().
   async fill(text: string, opts?: FillOptions): Promise<void> {
-    return this._step(`locator.fill(${typedTextInTitle(text, opts?.mask)})`, async () => {
+    const typed = typedTextInTitle(text, opts?.mask);
+    return this._step(`Fill ${typed}`, async () => {
       await this.pollUntilVisible(opts?.timeout ?? DEFAULT_TIMEOUT);
       await this.actOnFirst(
         `el.focus(); ${assignValueScript(JSON.stringify(text))} el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));`,
@@ -430,7 +437,7 @@ export class MobileWebViewLocator {
   // more if it does not come), then send the keys one by one through the device
   // keyboard. Like Playwright, it appends: call clear() first to replace.
   async pressSequentially(text: string, opts?: FillOptions & { delay?: number }): Promise<void> {
-    return this._step(`locator.pressSequentially(${typedTextInTitle(text, opts?.mask)})`, async () => {
+    return this._step(`Type ${typedTextInTitle(text, opts?.mask)}`, async () => {
       const native = this.requireNativeInput('locator.pressSequentially()');
       await this.tapUntilFocused(opts?.timeout ?? DEFAULT_TIMEOUT);
       for (const key of Array.from(text)) {
@@ -443,7 +450,7 @@ export class MobileWebViewLocator {
   }
 
   async type(text: string, opts?: FillOptions): Promise<void> {
-    return this._step(`locator.type(${typedTextInTitle(text, opts?.mask)})`, async () => {
+    return this._step(`Type ${typedTextInTitle(text, opts?.mask)}`, async () => {
       await this.pollUntilVisible(opts?.timeout ?? DEFAULT_TIMEOUT);
       await this.actOnFirst(
         `el.focus(); ${assignValueScript(`(el.value || '') + ${JSON.stringify(text)}`)} el.dispatchEvent(new Event('input', { bubbles: true }));`,
@@ -453,26 +460,26 @@ export class MobileWebViewLocator {
   }
 
   async press(key: string): Promise<void> {
-    return this._step(`locator.press(${JSON.stringify(key)})`, async () => {
+    return this._step(`Press ${JSON.stringify(key)}`, async () => {
       await this.actOnFirst(`['keydown','keypress','keyup'].forEach(t => el.dispatchEvent(new KeyboardEvent(t, { key: ${JSON.stringify(key)}, bubbles: true })));`, 'locator.press()');
     });
   }
 
   async focus(): Promise<void> {
-    return this._step('locator.focus()', async () => {
+    return this._step('Focus', async () => {
       await this.actOnFirst('el.focus();', 'locator.focus()');
     });
   }
 
   async hover(): Promise<void> {
-    return this._step('locator.hover()', async () => {
+    return this._step('Hover', async () => {
       await this.pollUntilVisible(DEFAULT_TIMEOUT);
       await this.actOnFirst('el.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })); el.dispatchEvent(new MouseEvent("mouseenter", { bubbles: true }));', 'locator.hover()');
     });
   }
 
   async scrollIntoViewIfNeeded(): Promise<void> {
-    return this._step('locator.scrollIntoViewIfNeeded()', async () => {
+    return this._step('Scroll into view', async () => {
       await this.actOnFirst('el.scrollIntoView({ block: "nearest" });', 'locator.scrollIntoViewIfNeeded()');
     });
   }

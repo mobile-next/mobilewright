@@ -60,7 +60,7 @@ export class Screen {
       },
     });
     this.root = Locator.root(this.driver, locatorDefaults);
-    this.keyboard = new Keyboard(this.driver, (title, fn) => this._step(title, fn));
+    this.keyboard = new Keyboard(this.driver, (title, fn, subtitle) => this._step(title, fn, subtitle));
     // Dialog buttons are tapped through this driver: an answered dialog that shows up again is a new event.
     this.dialogDriver = new Proxy(rawDriver, {
       get: (target, prop) => {
@@ -161,8 +161,8 @@ export class Screen {
     this.root._stepFn = fn;
   }
 
-  private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
-    return runStep(this.root._stepFn, title, fn);
+  private async _step<T>(title: string, fn: () => Promise<T>, subtitle?: string): Promise<T> {
+    return runStep(this.root._stepFn, title, fn, subtitle === undefined ? undefined : { subtitle });
   }
 
   // ─── Locator factories (delegated to root locator) ─────────
@@ -204,7 +204,7 @@ export class Screen {
   // ─── Direct screen actions ──────────────────────────────────
 
   async screenshot(opts?: ScreenshotOptions): Promise<Buffer> {
-    return this._step('screen.screenshot()', async () => {
+    return this._step('Screenshot', async () => {
       const buffer = await this.driver.screenshot(opts);
       if (opts?.path) {
         mkdirSync(dirname(opts.path), { recursive: true });
@@ -218,31 +218,31 @@ export class Screen {
     direction: SwipeDirection,
     opts?: SwipeOptions,
   ): Promise<void> {
-    return this._step('screen.swipe()', () => this.driver.swipe(direction, opts));
+    return this._step(`Swipe ${direction}`, () => this.driver.swipe(direction, opts));
   }
 
   async pressButton(button: HardwareButton): Promise<void> {
-    return this._step('screen.pressButton()', () => this.driver.pressButton(button));
+    return this._step('Press button', () => this.driver.pressButton(button), button);
   }
 
   async tap(x: number, y: number): Promise<void> {
-    return this._step('screen.tap()', () => this.driver.tap(x, y));
+    return this._step('Tap', () => this.driver.tap(x, y), pointText(x, y));
   }
 
   async doubleTap(x: number, y: number): Promise<void> {
-    return this._step('screen.doubleTap()', () => this.driver.doubleTap(x, y));
+    return this._step('Double tap', () => this.driver.doubleTap(x, y), pointText(x, y));
   }
 
   async longPress(x: number, y: number, duration?: number): Promise<void> {
-    return this._step('screen.longPress()', () => this.driver.longPress(x, y, duration));
+    return this._step('Long press', () => this.driver.longPress(x, y, duration), pointText(x, y));
   }
 
   async gesture(sequence: GestureSequence): Promise<void> {
-    return this._step('screen.gesture()', () => this.driver.gesture(sequence));
+    return this._step('Gesture', () => this.driver.gesture(sequence));
   }
 
   async goBack(): Promise<void> {
-    return this._step('screen.goBack()', () => this.driver.pressButton('BACK'));
+    return this._step('Go back', () => this.driver.pressButton('BACK'));
   }
   
   // ─── View tree ──────────────────────────────────────────────────
@@ -250,4 +250,9 @@ export class Screen {
   async viewTree(): Promise<ViewNode[]> {
     return this.driver.getViewHierarchy();
   }
+}
+
+// A screen point as a step subtitle.
+function pointText(x: number, y: number): string {
+  return `(${x}, ${y})`;
 }
