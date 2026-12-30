@@ -142,7 +142,7 @@ The test runner connects the device and launches the app, so the test has no `la
 
 | Maestro | Mobilewright |
 | --- | --- |
-| `launchApp` as the first command, for the app in the flow header and without options | Delete it. `autoAppLaunch` stops the app and starts it again before each test. Also delete such a `launchApp` at the start of a subflow, if each flow calls that subflow first. |
+| `launchApp` as the first command, for the app in the flow header and without options | Delete it. `autoAppLaunch` stops the app and starts it again before each test. Also delete such a `launchApp` at the start of a subflow, if each flow calls that subflow first. Maestro grants all permissions each time it launches the app, and Mobilewright grants none. If the app asks for a permission, the test must answer a prompt that the flow never showed: see the row for `permissions`. |
 | `launchApp` as the first command, with options such as `arguments`, `clearState` or `stopApp: false` | Keep the launch, and convert it with the row for that option. Set `autoAppLaunch: false` for the file with `test.use()`, so that the app starts only once. If every flow has the same `arguments`, use `appLaunchOptions` in the config (section 3). |
 | `launchApp` with a different `appId` | `await device.launchApp('com.example.other')`, with the id from the flow. `autoAppLaunch` starts only the app in the config's `bundleId`. To restart the other app, call `terminateAppIfRunning(device, 'com.example.other')` first. |
 | `launchApp` later in the flow | `await terminateAppIfRunning(device, app.bundleId); await device.launchApp(app.bundleId);`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app isn't running. |
@@ -222,10 +222,10 @@ Maestro `text` reads the visible text or the accessibility label. `getByText()` 
 
 Maestro waits for an element before each command, and so does Mobilewright. An action waits until its element is visible, enabled and stable. An `expect()` waits for its own condition.
 
-- Actions and `expect()` stop after 5 seconds by default. Maestro waits longer. A command such as `tapOn` waits 17 seconds for its element, and `assertVisible` and `assertNotVisible` retry for 7 seconds. In the config, set `use.actionTimeout` to `17_000` and `expect.timeout` to `10_000`.
+- Actions and `expect()` stop after 5 seconds by default. Maestro waits longer. A command such as `tapOn` waits up to 17 seconds for its element, and `assertVisible` and `assertNotVisible` retry for up to 17 seconds. In the config, set `use.actionTimeout` and `expect.timeout` to `17_000`.
 - If `extendedWaitUntil` has a longer timeout, pass `{ timeout }` to that `expect()`.
 - Keep the test `timeout` longer than the longest wait in the test.
-- `optional: true` on a command means that the flow continues when the element isn't there. Use `if (await locator.isVisible({ timeout: 2_000 })) { ... }`. Without a `timeout`, `isVisible()` doesn't wait.
+- `optional: true` on a command means that the flow continues when the element isn't there. Maestro waits up to 7 seconds for it. Use `if (await locator.isVisible({ timeout: 7_000 })) { ... }`. Without a `timeout`, `isVisible()` doesn't wait.
 
 ## 8. Flow structure, parameters and scripts
 
@@ -240,7 +240,7 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 | `${LOGIN_EMAIL \|\| 'guest@example.com'}` | `process.env.LOGIN_EMAIL \|\| 'guest@example.com'` |
 | `runFlow: subflows/login.yaml` | An `async` function in `mobilewright/tests/helpers.ts` that takes `screen` (see the example below). A subflow that every test starts with can be a `test.beforeEach`. |
 | `runFlow` with `env` | Parameters of that function |
-| `runFlow` with `when: visible` | `if (await locator.isVisible({ timeout: 2_000 })) { ... }` |
+| `runFlow` with `when: visible` | `if (await locator.isVisible({ timeout: 7_000 })) { ... }` |
 | `runFlow` with `when: platform: iOS` | `if (platform === 'ios') { ... }`, with the `platform` fixture. The fixture has a value only when `platform` is in `use`. |
 | `onFlowStart`, `onFlowComplete` | `test.beforeEach`, `test.afterEach` |
 | `repeat` with `times` | A `for` loop |
