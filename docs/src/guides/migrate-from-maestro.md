@@ -25,7 +25,8 @@ You do not stop Maestro on the first day. You move one flow at a time:
 1. Add Mobilewright to the repository, next to the Maestro flows.
 2. Convert one flow to a Mobilewright test. Run it on a local device.
 3. Run the new test in CI, next to the Maestro flows.
-4. When the new test is stable, delete the Maestro flow.
+4. When the new test is stable, delete the Maestro flow. Keep a flow that a different
+   Maestro flow still calls with `runFlow`.
 5. Do steps 2 to 4 again for the next flow.
 
 After each round, Maestro has one flow fewer and Mobilewright has one test more. CI
@@ -282,7 +283,8 @@ test.beforeEach(async ({ screen }) => {
 
 The handler acts only while an action or an `expect()` runs. To deny a permission, call
 `dialog.dismiss()`. To get the prompt again in a later run, clear the data of the app
-with `app.clearData()`. This does not work on real iOS devices. See
+with `app.clearData()`. This does not work on real iOS devices. On an iOS simulator, the
+notification prompt comes back only after you reinstall the app. See
 [Dialogs](./dialogs.md).
 
 ## The same flow in Maestro and in Mobilewright
