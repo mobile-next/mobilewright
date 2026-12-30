@@ -64,13 +64,23 @@ interface StepCarrier {
 // Called with the ExpectError of a failed expect.soft() assertion. The test runner
 // installs a handler that records the failure and lets the test continue; without
 // a runner, soft failures throw like hard ones.
-export type SoftFailureHandler = (error: ExpectError) => void;
+export type SoftFailureHandler = (error: Error) => void;
 
 // module-level hook, only one runner per process
 let softFailureHandler: SoftFailureHandler = (error) => { throw error; };
 
 export function setSoftFailureHandler(handler: SoftFailureHandler): void {
   softFailureHandler = handler;
+}
+
+/** Fail the running test with an error from a background callback. Returns false when no test runner takes it. */
+export function reportSoftFailure(error: Error): boolean {
+  try {
+    softFailureHandler(error);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ValueAssertions (plain values, e.g. expect(42).toBe(42)) has no locator/page to
@@ -210,8 +220,7 @@ function runMatcherQuietly(actual: unknown, negated: boolean, matcher: string, a
 
 function pollAssertions(fn: () => unknown, opts: PollOptions, negated: boolean, isSoft: boolean): object {
   return asyncAssertions((matcher, args, isNegated) => {
-    const prefix = ['expect', isSoft && 'soft', 'poll', isNegated && 'not'].filter(Boolean).join('.');
-    const title = opts.message ?? `${prefix}.${matcher}()`;
+    const title = opts.message ?? expectTitle([isSoft && 'soft', 'poll', isNegated && 'not'], matcher);
     return runStep(defaultStepFn, title, () => pollUntilMatch(fn, opts, isNegated, matcher, args));
   }, negated);
 }
@@ -356,6 +365,21 @@ interface LocatorLike {
   _stepFn?: StepFn | null;
 }
 
+// The locator an assertion is about, for the step's subtitle. Test doubles that do not
+// describe themselves have none.
+function locatorText(locator: object): string | undefined {
+  if (locator.toString === Object.prototype.toString) {
+    return undefined;
+  }
+  const text = locator.toString();
+  return text === '' ? undefined : text;
+}
+
+// An assertion's step title, in Playwright's form: Expect "toBeVisible", Expect "soft not toBe".
+function expectTitle(modifiers: Array<string | false | undefined>, matcher: string): string {
+  return `Expect "${[...modifiers.filter(Boolean), matcher].join(' ')}"`;
+}
+
 // Wrap an assertion body as a reporter step titled after the matcher, shared by
 // all assertion classes so the title/negation convention lives in one place.
 function wrapAssertion<T>(
@@ -364,9 +388,10 @@ function wrapAssertion<T>(
   method: string,
   fn: () => Promise<T>,
   carrier: StepCarrier,
+  subtitle?: string,
 ): Promise<T> {
-  const prefix = ['expect', carrier._soft && 'soft', negated && 'not'].filter(Boolean).join('.');
-  return runStep(stepFn, carrier._message ?? `${prefix}.${method}()`, fn);
+  const title = carrier._message ?? expectTitle([carrier._soft && 'soft', negated && 'not'], method);
+  return runStep(stepFn, title, fn, subtitle === undefined ? undefined : { subtitle });
 }
 
 // Poll until `predicate` holds (or the timeout elapses), re-raising any failure
@@ -403,7 +428,7 @@ class LocatorAssertions {
   }
 
   protected _wrapAssertion<T>(method: string, fn: () => Promise<T>): Promise<T> {
-    return wrapAssertion(this.locator._stepFn, this.negated, method, fn, this);
+    return wrapAssertion(this.locator._stepFn, this.negated, method, fn, this, locatorText(this.locator));
   }
 
   async toBeVisible(opts?: ExpectOptions): Promise<void> {
@@ -948,7 +973,7 @@ class WebLocatorAssertions {
             : `Expected ${method} to match, but it did not (received ${got})`;
         },
       );
-    }, this);
+    }, this, locatorText(this.webLocator));
   }
 
   toBeVisible(opts?: ExpectOptions): Promise<void> {

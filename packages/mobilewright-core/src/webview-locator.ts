@@ -40,7 +40,7 @@ export class WebViewLocator extends Locator {
   }
 
   async page(): Promise<Page> {
-    return this._step('getByWebView().page()', () => this._resolvePage());
+    return this._step('Open web view page', () => this._resolvePage());
   }
 
   private async _resolvePage(): Promise<Page> {

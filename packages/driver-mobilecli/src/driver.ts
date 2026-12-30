@@ -17,6 +17,7 @@ import type {
   LaunchOptions,
   ListDevicesOptions,
   MobilewrightSession,
+  NetworkBridge,
   DeviceAllocator,
   Orientation,
   FoldState,
@@ -31,7 +32,7 @@ import type {
   ViewNode,
   WebViewBridge,
 } from '@mobilewright/protocol';
-import { NoDeviceAvailableError, gestureSequenceToTapActions, mobilecliWebViewBridge, osVersionSatisfies, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
+import { NoDeviceAvailableError, gestureSequenceToTapActions, mobilecliNetworkBridge, mobilecliWebViewBridge, osVersionSatisfies, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
 import { RpcClient } from './rpc-client.js';
 import { resolveMobilecliBinary } from './resolve-binary.js';
 import { ensureAgentInstalled } from './agent.js';
@@ -655,6 +656,10 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   get webViewBridge(): WebViewBridge {
     return mobilecliWebViewBridge((method, params) => this.call(method, params), debug);
+  }
+
+  get networkBridge(): NetworkBridge {
+    return mobilecliNetworkBridge((method, params, timeoutMs) => this.call(method, params, timeoutMs), debug);
   }
 
   // ─── Helpers ─────────────────────────────────────────────────

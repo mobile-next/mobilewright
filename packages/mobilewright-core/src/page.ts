@@ -169,8 +169,8 @@ export class MobileWebViewPage {
     return loc;
   }
 
-  private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
-    return runStep(this._stepFn, title, fn);
+  private async _step<T>(title: string, fn: () => Promise<T>, subtitle?: string): Promise<T> {
+    return runStep(this._stepFn, title, fn, subtitle === undefined ? undefined : { subtitle });
   }
 
   // ─── Locator factories ───────────────────────────────────────
@@ -248,15 +248,15 @@ export class MobileWebViewPage {
   }
 
   async goto(url: string): Promise<Response | null> {
-    return this._step(`page.goto(${JSON.stringify(url)})`, async () => {
+    return this._step('Navigate', async () => {
       await this.session.goto(url);
       await this.settleAndInject();
       return null;
-    });
+    }, url);
   }
 
   async reload(): Promise<Response | null> {
-    return this._step('page.reload()', async () => {
+    return this._step('Reload', async () => {
       await this.session.reload();
       await this.settleAndInject();
       return null;
@@ -264,7 +264,7 @@ export class MobileWebViewPage {
   }
 
   async goBack(): Promise<Response | null> {
-    return this._step('page.goBack()', async () => {
+    return this._step('Go back', async () => {
       await this.session.goBack();
       await this.settleAndInject();
       return null;
@@ -272,7 +272,7 @@ export class MobileWebViewPage {
   }
 
   async goForward(): Promise<Response | null> {
-    return this._step('page.goForward()', async () => {
+    return this._step('Go forward', async () => {
       await this.session.goForward();
       await this.settleAndInject();
       return null;
@@ -292,18 +292,18 @@ export class MobileWebViewPage {
     url: string | RegExp | UrlPredicate,
     opts?: { timeout?: number },
   ): Promise<void> {
-    return this._step(`page.waitForURL(${String(url)})`, async () => {
+    return this._step('Wait for URL', async () => {
       await this._frame.waitForURL(url, opts);
       this._url = await this.session.url();
-    });
+    }, typeof url === 'function' ? undefined : String(url));
   }
 
   async waitForLoadState(
     state: 'load' | 'domcontentloaded' | 'networkidle' = 'load',
   ): Promise<void> {
-    return this._step(`page.waitForLoadState(${state})`, async () => {
+    return this._step('Wait for load state', async () => {
       await this.session.waitForLoadState(state === 'networkidle' ? 'load' : state);
-    });
+    }, state);
   }
 
   async content(): Promise<string> {

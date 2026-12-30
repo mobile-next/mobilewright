@@ -356,6 +356,17 @@ test.describe('MobilecliDriver.webViewBridge', () => {
   });
 });
 
+test('MobilecliDriver.networkBridge sends its calls with the device id', async () => {
+  const driver = createDriverWithSession();
+  const calls = recordRpc(driver, { 'device.network.enable': { sessionId: 's1' }, 'device.network.poll': { events: [], cursor: 0 } });
+
+  const session = await driver.networkBridge.attach('com.example.app', { onRequestPaused: () => {}, onSessionLost: () => {} });
+  await session.close();
+
+  expect(calls[0]).toEqual({ method: 'device.network.enable', params: { deviceId: SIMULATOR_DEVICE_ID, bundleId: 'com.example.app' } });
+  expect(calls.at(-1)).toEqual({ method: 'device.network.disable', params: { deviceId: SIMULATOR_DEVICE_ID, sessionId: 's1' } });
+});
+
 test.describe('MobilecliDriver.fill()', () => {
   for (const platform of ['ios', 'android'] as const) {
     test(`asks mobilecli to fill the focused field on ${platform}`, async () => {

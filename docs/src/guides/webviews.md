@@ -233,7 +233,7 @@ The web-first surface for driving content is supported: navigation, the `getBy*`
 
 Some Playwright capabilities have no equivalent inside an embedded web view and will throw if called:
 
-- Network interception (`page.route`, `routeFromHAR`)
+- Network interception (`page.route`, `routeFromHAR`). [`device.route()`](./network-interception.md) covers the app's own requests, not those of its web views
 - Screenshots / visual snapshots (`page.screenshot`, `toHaveScreenshot`)
 - Dialogs, downloads, file choosers, and multiple tabs / popups
 - `page.pdf`, `page.addInitScript`, browser contexts

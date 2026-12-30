@@ -105,6 +105,10 @@ mobilewright-cli install
 
 The skill path is also printed at the top of `mobilewright-cli --help`.
 
+This skill teaches an agent the commands of the CLI. To have an agent write Mobilewright tests
+for your project, install the `mobilewright-write-tests` skill. See
+[Write tests with a coding agent](../guides/coding-agents.md).
+
 ## Choosing a device
 
 When exactly one device is online it is picked automatically and remembered for the
