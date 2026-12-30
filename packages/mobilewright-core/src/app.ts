@@ -1,6 +1,6 @@
 import type { MobilewrightDriver } from '@mobilewright/protocol';
 
-type StepRunner = <T>(title: string, fn: () => Promise<T>) => Promise<T>;
+type StepRunner = <T>(title: string, fn: () => Promise<T>, subtitle?: string) => Promise<T>;
 
 /** One app on a device, addressed by its bundle id. Get one from `device.app(bundleId)`. */
 export class App {
@@ -20,6 +20,6 @@ export class App {
    * (notifications on a simulator are the exception). Throws on real iOS devices, where it is not supported.
    */
   async clearData(): Promise<void> {
-    return this.step('app.clearData()', () => this.driver.clearAppData(this.bundleId));
+    return this.step('Clear app data', () => this.driver.clearAppData(this.bundleId), this.bundleId);
   }
 }

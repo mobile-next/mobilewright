@@ -499,13 +499,13 @@ test.describe('WebLocator step instrumentation', () => {
     await loc.scrollIntoViewIfNeeded();
 
     playwrightExpect(titles).toEqual([
-      'locator.click()',
-      'locator.fill("hello")',
-      'locator.type("world")',
-      'locator.press("Enter")',
-      'locator.focus()',
-      'locator.hover()',
-      'locator.scrollIntoViewIfNeeded()',
+      'Click',
+      'Fill "hello"',
+      'Type "world"',
+      'Press "Enter"',
+      'Focus',
+      'Hover',
+      'Scroll into view',
     ]);
   });
 
@@ -518,7 +518,7 @@ test.describe('WebLocator step instrumentation', () => {
     await loc.fill('s3cret-sentinel', { mask: true });
     await loc.type('s3cret-sentinel', { mask: true });
 
-    playwrightExpect(titles).toEqual(['locator.fill(***)', 'locator.type(***)']);
+    playwrightExpect(titles).toEqual(['Fill ***', 'Type ***']);
     playwrightExpect(evaluateCalls.filter(c => c.includes('s3cret-sentinel'))).toHaveLength(2);
   });
 

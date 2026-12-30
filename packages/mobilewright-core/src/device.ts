@@ -1,4 +1,5 @@
 import createDebug from 'debug';
+import { basename } from 'node:path';
 import type {
   AppInfo,
   AppLaunchOptions,
@@ -114,8 +115,8 @@ export class Device {
     this.screen.setStepFn(fn);
   }
 
-  private async _step<T>(title: string, fn: () => Promise<T>): Promise<T> {
-    return runStep(this._stepFn, title, fn);
+  private async _step<T>(title: string, fn: () => Promise<T>, subtitle?: string): Promise<T> {
+    return runStep(this._stepFn, title, fn, subtitle === undefined ? undefined : { subtitle });
   }
 
   get screen(): Screen {
@@ -138,7 +139,7 @@ export class Device {
   }
 
   async setOrientation(orientation: Orientation): Promise<void> {
-    return this._step('device.setOrientation()', () => this.driver.setOrientation(orientation));
+    return this._step('Set orientation', () => this.driver.setOrientation(orientation), orientation);
   }
 
   /**
@@ -154,7 +155,7 @@ export class Device {
         throw new Error(`setGeolocation: longitude must be between -180 and 180, got ${geolocation.longitude}`);
       }
     }
-    return this._step('device.setGeolocation()', () => this.driver.setGeolocation(geolocation ?? null));
+    return this._step('Set geolocation', () => this.driver.setGeolocation(geolocation ?? null), geolocation ? `${geolocation.latitude}, ${geolocation.longitude}` : 'none');
   }
 
   /**
@@ -165,7 +166,7 @@ export class Device {
     if (typeof state === 'number' && !(state >= 0 && state <= 180)) {
       throw new Error(`setFoldState: angle must be between 0 and 180, got ${state}`);
     }
-    return this._step('device.setFoldState()', () => this.driver.setFoldState(state));
+    return this._step('Set fold state', () => this.driver.setFoldState(state), String(state));
   }
 
   /** Screen dimensions and pixel density: { width, height, scale }. */
@@ -174,10 +175,10 @@ export class Device {
   }
 
   async openUrl(url: string): Promise<void> {
-    return this._step('device.openUrl()', async () => {
+    return this._step('Open URL', async () => {
       await this.network.assertNotWaitingForLaunch();
       await this.driver.openUrl(url);
-    });
+    }, url);
   }
 
   /** Alias for openUrl — matches Playwright's page.goto(). */
@@ -196,12 +197,12 @@ export class Device {
    * right away: `launchApp()` then turns interception on. The app has to be a debug build.
    */
   async route(url: RouteUrl, handler: RouteHandler, options: { times?: number } = {}): Promise<void> {
-    return this._step('device.route()', () => this.network.route(url, handler, options.times));
+    return this._step('Route', () => this.network.route(url, handler, options.times), routeUrlText(url));
   }
 
   /** Remove the routes with this `url`, or only the one with this `handler`. */
   async unroute(url: RouteUrl, handler?: RouteHandler): Promise<void> {
-    return this._step('device.unroute()', () => this.network.unroute(url, handler));
+    return this._step('Unroute', () => this.network.unroute(url, handler), routeUrlText(url));
   }
 
   /**
@@ -209,13 +210,13 @@ export class Device {
    * 'wait' for them, 'ignoreErrors' they throw from now on, or neither ('default').
    */
   async unrouteAll(options: { behavior?: 'wait' | 'ignoreErrors' | 'default' } = {}): Promise<void> {
-    return this._step('device.unrouteAll()', () => this.network.unrouteAll(options.behavior));
+    return this._step('Unroute all', () => this.network.unrouteAll(options.behavior));
   }
 
   // ─── App control ─────────────────────────────────────────────
 
   async launchApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
-    return this._step('device.launchApp()', () => this._launchApp(bundleId, opts));
+    return this._step('Launch app', () => this._launchApp(bundleId, opts), bundleId);
   }
 
   private async _launchApp(bundleId: string, opts?: LaunchOptions): Promise<void> {
@@ -275,12 +276,12 @@ export class Device {
 
   async terminateApp(bundleId: string): Promise<void> {
     debug('terminating %s', bundleId);
-    return this._step('device.terminateApp()', () => this.network.whileStopping(bundleId, () => this.driver.terminateApp(bundleId)));
+    return this._step('Terminate app', () => this.network.whileStopping(bundleId, () => this.driver.terminateApp(bundleId)), bundleId);
   }
 
   /** Clear the app's data. On Android this also resets its runtime permissions, so permission dialogs show again. */
   async clearAppData(bundleId: string): Promise<void> {
-    return this._step('device.clearAppData()', () => this._clearAppData(bundleId));
+    return this._step('Clear app data', () => this._clearAppData(bundleId), bundleId);
   }
 
   private async _clearAppData(bundleId: string): Promise<void> {
@@ -289,7 +290,7 @@ export class Device {
 
   /** The app with this bundle id, for app-level actions such as `app.clearData()`. */
   app(bundleId: string): App {
-    return new App({ clearAppData: (id) => this._clearAppData(id) }, bundleId, (title, fn) => this._step(title, fn));
+    return new App({ clearAppData: (id) => this._clearAppData(id) }, bundleId, (title, fn, subtitle) => this._step(title, fn, subtitle));
   }
 
   async listApps(): Promise<AppInfo[]> {
@@ -301,7 +302,7 @@ export class Device {
   }
 
   async installApp(path: string): Promise<void> {
-    return this._step('device.installApp()', () => this.network.whileInstalling(() => {
+    return this._step('Install app', () => this.network.whileInstalling(() => {
       const { installTimeout } = this.opts;
       if (installTimeout === undefined) {
         return this.driver.installApp(path);
@@ -311,11 +312,11 @@ export class Device {
         installTimeout,
         `installApp timed out after ${installTimeout}ms`,
       );
-    }));
+    }), basename(path));
   }
 
   async uninstallApp(bundleId: string): Promise<void> {
-    return this._step('device.uninstallApp()', () => this.network.whileStopping(bundleId, () => this.driver.uninstallApp(bundleId)));
+    return this._step('Uninstall app', () => this.network.whileStopping(bundleId, () => this.driver.uninstallApp(bundleId)), bundleId);
   }
 
   // ─── Recording ─────────────────────────────────────────────────
@@ -341,4 +342,12 @@ function polyfillFill(driver: DriverMaybeWithoutFill): void {
       await driver.typeText(text);
     }
   };
+}
+
+// A route's URL as a step subtitle; a matcher function or URLPattern has no short text.
+function routeUrlText(url: RouteUrl): string | undefined {
+  if (typeof url === 'string') {
+    return url;
+  }
+  return url instanceof RegExp ? String(url) : undefined;
 }

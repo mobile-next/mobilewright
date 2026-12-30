@@ -43,7 +43,7 @@ await screen.getByRole('textfield', { name: 'Email' }).clear();
 
 `fill` clears first, so you don't need to call `clear` before it. If the field can't be emptied, `fill` and `clear` throw rather than silently appending to leftover text.
 
-The typed text is part of the step title, so it shows in the HTML report and in results uploaded by a reporter. Pass `mask: true` for passwords and other secrets, and the step reads `locator.fill(***)` instead. It only changes the step title: a screenshot, video or view tree attached on failure still shows whatever the field displays.
+The typed text is part of the step title (`Fill "hello"`), so it shows in the HTML report and in results uploaded by a reporter. Pass `mask: true` for passwords and other secrets, and the step reads `Fill ***` instead. It only changes what the step reports: a screenshot, video or view tree attached on failure still shows whatever the field displays.
 
 ```ts
 await screen.getByRole('textfield', { name: 'Password' }).fill(process.env.PASSWORD!, { mask: true });
@@ -149,3 +149,21 @@ await screen.gesture({
 ## Which to use
 
 Prefer locator actions. They auto-wait, so tests stay stable when the UI is still loading or animating, and they read as intent (`getByText('Sign In').tap()`) rather than magic numbers. Drop to screen actions only when there's genuinely no element to target, or for device-level input like hardware buttons and gestures.
+
+## Steps in reports
+
+Every action and assertion is a step in the test report. A step has a short title and, next to it, what it acted on:
+
+| Call | Title | Subtitle |
+| --- | --- | --- |
+| `screen.getByText('Sign in').tap()` | `Tap` | `getByText('Sign in')` |
+| `screen.getByLabel('Email').fill('ann@example.com')` | `Fill "ann@example.com"` | `getByLabel('Email')` |
+| `device.launchApp('com.example.app')` | `Launch app` | `com.example.app` |
+| `device.openUrl('myapp://settings')` | `Open URL` | `myapp://settings` |
+| `expect(screen.getByText('Welcome')).toBeVisible()` | `Expect "toBeVisible"` | `getByText('Welcome')` |
+
+Title and subtitle are Playwright's own step fields, so Playwright's HTML report and trace viewer show both. A reporter that reads only the title shows `Tap` without the locator.
+
+The subtitle is the locator as the test wrote it, not the element that was found. URLs and bundle ids are reported as given, so keep secrets out of deep links, or build them from a value the report never sees.
+
+`locator.toString()` returns the same text as the subtitle.

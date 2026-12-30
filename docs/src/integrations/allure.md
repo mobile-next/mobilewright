@@ -9,7 +9,7 @@ description: "Create an Allure Report from Mobilewright tests with the allure-pl
 
 [Allure Report](https://allurereport.org) is an open-source test reporting tool that turns the results of a test run into a static HTML site. It shows every test with its steps and attachments, groups tests by feature and severity, and keeps a history across runs so you can see trends and flaky tests over time.
 
-Mobilewright is built on the Playwright test runner, so the standard [`allure-playwright`](https://allurereport.org/docs/playwright/) reporter works without any changes. Every Mobilewright action (`locator.tap()`, `locator.fill()`, `expect.toBeVisible()`, …) shows up as a step, and the screenshot Mobilewright takes when a test fails is attached to the failed step automatically.
+Mobilewright is built on the Playwright test runner, so the standard [`allure-playwright`](https://allurereport.org/docs/playwright/) reporter works without any changes. Every Mobilewright action and assertion (`Tap`, `Fill "hello"`, `Expect "toBeVisible"`, …) shows up as a step, and the screenshot Mobilewright takes when a test fails is attached to the failed step automatically.
 
 ![Allure overview of a Mobilewright run against the Milliways sample app](./allure-overview.png)
 
