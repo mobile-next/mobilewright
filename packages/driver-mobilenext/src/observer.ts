@@ -116,6 +116,9 @@ export class MobileNextTestObserver implements TestObserver {
   private readonly options: MobileNextTestObserverOptions;
   /** Snippets of each attempt, by the test's place in the report (project, file, describes, title) and its repetition. */
   private readonly snippetsByTitlePath = new Map<string, StepSnippet[]>();
+  /** The test each title-path key belongs to, and the keys two tests share: those cannot tell the tests apart. */
+  private readonly testIdByTitlePath = new Map<string, string>();
+  private readonly sharedTitlePaths = new Set<string>();
   /** The same, by test id: reports without titles or project names are matched this way. */
   private readonly snippetsById = new Map<string, StepSnippet[]>();
   private readonly sourceCache = new Map<string, string[]>();
@@ -168,7 +171,7 @@ export class MobileNextTestObserver implements TestObserver {
     }
     const snippets = this.collectSnippets(result.steps);
     // titlePath starts with the root suite's empty title; the report has no such level.
-    this.snippetsByTitlePath.set(attemptKey(test.titlePath.slice(1), test.repeatEachIndex ?? 0, result.retry), snippets);
+    this.rememberByTitlePath(attemptKey(test.titlePath.slice(1), test.repeatEachIndex ?? 0, result.retry), test.id, snippets);
     this.snippetsById.set(`${test.id}:${result.retry}`, snippets);
   }
 
@@ -232,6 +235,22 @@ export class MobileNextTestObserver implements TestObserver {
       environment: this.options.testResult.environment,
       timeout: this.options.uploadTimeout,
     });
+  }
+
+  // Two projects may have the same name, and then their tests the same title path.
+  // Such a key is given up, so those tests are matched by id as before.
+  private rememberByTitlePath(key: string, testId: string, snippets: StepSnippet[]): void {
+    const owner = this.testIdByTitlePath.get(key);
+    if (owner !== undefined && owner !== testId) {
+      this.sharedTitlePaths.add(key);
+      this.snippetsByTitlePath.delete(key);
+      return;
+    }
+    if (this.sharedTitlePaths.has(key)) {
+      return;
+    }
+    this.testIdByTitlePath.set(key, testId);
+    this.snippetsByTitlePath.set(key, snippets);
   }
 
   // Keeps the steps the JSON report keeps, in its order, so the two trees line up.

@@ -533,6 +533,37 @@ test('keeps the snippets of each repetition when a test runs with repeatEach', a
   expect(firstRepetition.results[0]!.steps[0]!.snippet).toContain('> 2 |   await button.tap();');
 });
 
+test('falls back to the test id when two projects have the same name', async () => {
+  const source = writeSourceFile([
+    'test(\'taps\', async () => {',
+    '  await firstButton.tap();',
+    '  await secondButton.tap();',
+    '});',
+  ]);
+
+  // Same-named projects give their tests one title path; only the id tells them apart.
+  const report = {
+    suites: [{
+      title: 'example.spec.ts',
+      specs: [{
+        id: 'id-first',
+        title: 'taps',
+        tests: [{ projectName: 'phone', results: [{ retry: 0, steps: [{ title: 'locator.tap()', duration: 5 }] }] }],
+      }],
+    }],
+  };
+  const titlePath = ['', 'phone', 'example.spec.ts', 'taps'];
+
+  const uploaded = await uploadedReportFor(report, [
+    { test: { id: 'id-first', title: 'taps', titlePath }, steps: [stepAt(source.file, 2, 'locator.tap()')] },
+    { test: { id: 'id-second', title: 'taps', titlePath }, steps: [stepAt(source.file, 3, 'locator.tap()')] },
+  ]);
+  source.cleanup();
+
+  const step = uploaded.suites[0]!.specs[0]!.tests[0]!.results[0]!.steps[0]!;
+  expect(step.snippet).toContain('> 2 |   await firstButton.tap();');
+});
+
 type LiveSpies = {
   created: CreateTestResultParams[];
   finished: FinishTestResultParams[];
