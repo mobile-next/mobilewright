@@ -73,8 +73,8 @@ test code and in the `mobilewright` options.
 | `env:` in the flow header | A `const` in the test file |
 | `maestro test -e USERNAME=ana` and `${USERNAME}` | `USERNAME=ana npx mobilewright test` and `process.env.USERNAME` |
 | `tags: [smoke]` | `test('logs in', { tag: '@smoke' }, async ({ screen }) => { ... })` |
-| `maestro test --include-tags=smoke` | `npx mobilewright test --grep @smoke` |
-| `maestro test --exclude-tags=wip` | `npx mobilewright test --grep-invert @wip` |
+| `maestro test --include-tags=smoke` | `npx mobilewright test --grep '@smoke(?!\S)'`. Without `(?!\S)`, the filter also matches a tag such as `@smoke-ios`. |
+| `maestro test --exclude-tags=wip` | `npx mobilewright test --grep-invert '@wip(?!\S)'` |
 | `onFlowStart`, `onFlowComplete` | `test.beforeEach()`, `test.afterEach()` |
 | `flows:` in `config.yaml` | `testDir`, `testMatch` and `testIgnore` in the config |
 | `maestro test flows/login.yaml` | `npx mobilewright test tests/login.spec.ts` |
@@ -130,7 +130,7 @@ A Maestro command finds its element with a selector. In Mobilewright, you make a
 | `id: login_button` | `screen.getByTestId('login_button')` |
 | `id: ".*login.*"` | Not supported. `getByTestId()` matches the full test id, or the part after `:id/` on Android. |
 | `index: 2` | `locator.nth(2)`. Also `locator.first()` and `locator.last()`. |
-| `point: "50%,50%"` | `await screen.tap(x, y)`. Calculate `x` and `y` from `await device.screenSize()`. |
+| `point: "50%,50%"` | `await screen.tap(x, y)`. Calculate `x` and `y` from `await device.screenSize()`. If the command also has a selector, the point is relative to that element: use `await locator.boundingBox()`. |
 | `enabled`, `checked`, `focused`, `selected` in an assertion | `toBeEnabled()`, `toBeDisabled()`, `toBeChecked()`, `toBeFocused()`, `toBeSelected()` |
 | `childOf: { id: basket }` | `screen.getByTestId('basket').getByText('Delete')`. The chained locator finds descendants at any depth. |
 | `containsChild`, `containsDescendants` | `locator.filter({ has: screen.getByText('Order 12345') })` or `locator.filter({ hasText: 'Order 12345' })` |
@@ -202,7 +202,7 @@ On Android and on iOS, `getByText()` reads the label when the element has no tex
 | `optional: true` on a command | `if (await locator.isVisible({ timeout: 7_000 })) { await locator.tap(); }` |
 | `label:` on a command | `await test.step('Confirm the purchase', async () => { ... })` |
 | `repeat` with `times:` | A `for` loop |
-| `repeat` with `while: visible:` | `while (await locator.isVisible()) { ... }` |
+| `repeat` with `while: visible:` | `while (await locator.isVisible({ timeout: 7_000 })) { ... }`. If the command also has `times:`, stop the loop after that number of runs. |
 | `retry` | `npx mobilewright test --retries 2` runs a failed test again, a maximum of two times. See [Retries](../test/retries.md). There is no retry for one block. |
 | `evalScript`, `runScript`, `output.*` | TypeScript in the test file: variables, imports and `fetch()` |
 
