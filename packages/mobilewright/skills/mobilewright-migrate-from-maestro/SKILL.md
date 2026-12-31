@@ -174,7 +174,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `assertTrue: ${expression}` | `expect(expression).toBeTruthy()`. For a comparison such as `${maestro.copiedText == '1'}`, use `expect(text).toBe('1')`: the error then shows the two values. |
 | `extendedWaitUntil` with `visible` and `timeout` | `await expect(locator).toBeVisible({ timeout: 10_000 })` |
 | `extendedWaitUntil` with `notVisible` | `await expect(locator).toBeHidden({ timeout: 10_000 })` |
-| `waitForAnimationToEnd` | Delete it if an action comes next: an action waits until its element is stable. If a screenshot comes next, first wait with an `expect()` for an element of the final screen, and tell the user. To stop system animations, set `use.animations: 'off'` in the config. |
+| `waitForAnimationToEnd` | Delete it if an action comes next: an action waits until its element is stable. If a different element is the one that moves, first wait with an `expect()` for the state after the animation. If a screenshot comes next, first wait with an `expect()` for an element of the final screen, and tell the user. To stop system animations, set `use.animations: 'off'` in the config. |
 | `scrollUntilVisible` with `direction: DOWN`, or no direction | `await locator.scrollIntoViewIfNeeded()` |
 | `scrollUntilVisible` with `direction: UP` | `await locator.scrollIntoViewIfNeeded({ direction: 'down' })`. The Mobilewright direction is the direction of the swipe. |
 | `scrollUntilVisible` with `timeout` | The limit is a number of swipes, not a time: `scrollIntoViewIfNeeded({ maxSwipes: 20 })`. The default is 10. |
@@ -205,7 +205,7 @@ For a command that isn't in the table or in section 11, read the page for that s
 | `text: .*Continue.*` | `screen.getByText('Continue', { exact: false })`. Use `exact: false` only when `.*` is on the two sides. |
 | `tapOn: Username` on a text field | `screen.getByLabel('Username')` or `screen.getByPlaceholder('Username')`. Maestro `text` also matches the label and the hint of a field. |
 | `id: .*login.*` (a regular expression) | No equivalent. `getByTestId()` matches the full test id, or the part after `:id/` on Android. Use the full id. |
-| `index: 2` | `locator.nth(2)`. Also `locator.first()` and `locator.last()`. |
+| `index: 2` | `locator.nth(2)`. Also `locator.first()` and `locator.last()`. Maestro counts the matches in screen order, from top to bottom and then from left to right. `nth()` counts them in the order of the view hierarchy. Check in the snapshot that `nth()` finds the same element. |
 | `enabled`, `checked`, `focused`, `selected` in an assertion | The matching `expect()` (section 5) |
 | `enabled`, `checked`, `focused`, `selected` in an action, such as `tapOn` | A locator can't select by state. Find a locator that matches only the element that the flow means, check its state with the matching `expect()`, then do the action. If only the state tells the elements apart, put a `// TODO(maestro):` comment that names the selector, and tell the user. |
 | `below`, `above`, `leftOf`, `rightOf` | No equivalent. Find a test id, a role with a name, or `nth()`. If none identifies the element, tell the user. |
@@ -229,7 +229,7 @@ Maestro waits for an element before each command, and so does Mobilewright. An a
 
 - Actions and `expect()` stop after 5 seconds by default. Maestro waits longer. A command such as `tapOn` waits up to 17 seconds for its element, and `assertVisible` and `assertNotVisible` retry for up to 17 seconds. In the config, set `use.actionTimeout` and `expect.timeout` to `17_000`.
 - If `extendedWaitUntil` has a longer timeout, pass `{ timeout }` to that `expect()`.
-- Keep the test `timeout` longer than the longest wait in the test.
+- Keep the test `timeout` longer than the full test, with all its waits, can take.
 - `optional: true` on a command means that the flow continues when the element isn't there. Maestro waits up to 7 seconds for it. Use `if (await locator.isVisible({ timeout: 7_000 })) { ... }`. Without a `timeout`, `isVisible()` doesn't wait.
 
 ## 8. Flow structure, parameters and scripts
@@ -306,12 +306,13 @@ Add a separate CI job for the Mobilewright tests, in the CI system the Maestro j
 
 Do this only when the user says the Mobilewright version is stable.
 
-1. List each Maestro flow that the user asked to delete, next to its Mobilewright test. If one of these flows has no Mobilewright test, stop and tell the user. Leave all other flows in place, except the unused subflows of step 5.
+1. List each Maestro flow that the user asked to delete, next to its Mobilewright test. If one of these flows has no Mobilewright test, stop and tell the user. Leave all other flows in place, except the unused subflows of step 6.
 2. Check that each Mobilewright test in the list ran and passed in CI, on each platform the flow runs on. A skipped test doesn't count. If one didn't run and pass, stop and tell the user.
 3. Look in each Mobilewright test, and in the helpers, fixtures and hooks that it uses, for `// TODO(maestro):` comments, `test.fixme()` and other checks that the Maestro flow has and the test doesn't, such as `assertScreenshot`. A test with a gap can pass in CI. List each gap and keep its flow, unless the user accepts the gap for that flow.
-4. Delete the flows in the list that have no gap, or whose gap the user accepts.
-5. Find the subflows and scripts that only the deleted flows used. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`, and in `config.yaml`, the CI configuration and the package scripts, because a subflow can also run on its own. Delete a file only if nothing else uses it, and list it in the report. If you aren't sure, keep the file and ask the user.
-6. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
+4. Search for the file name of each flow in the list, in the same places as in step 6. If a flow that stays still calls it, or if the CI configuration or a script runs it by name, keep the flow and tell the user what uses it.
+5. Delete the flows in the list that nothing else uses, and that have no gap or whose gap the user accepts.
+6. Find the subflows and scripts that only the deleted flows used. Search for each file name in `runFlow`, `runScript`, `onFlowStart` and `onFlowComplete`, and in `config.yaml`, the CI configuration and the package scripts, because a subflow can also run on its own. Delete a file only if nothing else uses it, and list it in the report. If you aren't sure, keep the file and ask the user.
+7. Run the Mobilewright tests. If Maestro can run on this machine, run the remaining flows. If it can't, say so.
 
 After the last flow, the user can remove the Maestro job from CI. Do that only when asked.
 

@@ -185,7 +185,7 @@ An action waits until its element is visible, enabled and stable. An `expect()` 
 - The test sleeps and then checks once that an element isn't there, and the element can show during the sleep, such as a spinner: the check above would fail. If the element must show first, wait for it with `toBeVisible()`, then use `toBeHidden()`. If not, keep the sleep and check once after it: `expect(await locator.isVisible()).toBe(false)`.
 - The sleep is part of what the test checks for another reason, such as the time that the app stays in the background: keep it as `await new Promise(r => setTimeout(r, 2_000))` and tell the user.
 
-Actions and `expect()` stop after 5 seconds by default. If most Appium waits use one duration, set `use.actionTimeout` and `expect.timeout` in the config to it. If one wait is longer, pass `{ timeout }` to that action or `expect()`. `expect.poll()` stops after 5 seconds, and `expect.timeout` doesn't change it: pass `{ timeout }` to `expect.poll()`. Keep the test `timeout` longer than the longest wait in the test.
+Actions and `expect()` stop after 5 seconds by default. If most Appium waits use one duration, set `use.actionTimeout` and `expect.timeout` in the config to it. If one wait is longer, pass `{ timeout }` to that action or `expect()`. `expect.poll()` stops after 5 seconds, and `expect.timeout` doesn't change it: pass `{ timeout }` to `expect.poll()`. Keep the test `timeout` longer than the full test, with all its waits, can take.
 
 ## 7. Cloud: run on a cloud provider
 
