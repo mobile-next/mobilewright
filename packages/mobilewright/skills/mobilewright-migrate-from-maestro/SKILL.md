@@ -166,7 +166,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `eraseText: 10` | No equivalent. Fill the full value that the field must have after the command. |
 | `inputRandomEmail`, `inputRandomText` and the other `inputRandom*` commands | Make the value in TypeScript, for example `` `user-${Date.now()}@example.com` ``, and `fill()` it. |
 | `copyTextFrom`, then `${maestro.copiedText}` | `const text = await locator.getText();` |
-| `copyTextFrom` or `setClipboard`, then `pasteText` | A `const` with the text, then `await field.fill(text)`. The Maestro clipboard is a variable in Maestro, not the clipboard of the device. |
+| `copyTextFrom` or `setClipboard`, then `pasteText` | A `const` with the text, then `await field.fill(text)`. `fill()` replaces the text in the field: if the field has text, fill the full value. The Maestro clipboard is a variable in Maestro, not the clipboard of the device. |
 | `assertVisible` | `await expect(locator).toBeVisible()` |
 | `assertVisible` with `id` and `text` | `await expect(screen.getByTestId('id')).toHaveText('text')`. `toHaveText()` and `getText()` read the text, then the label, then the value, as `getByText()` does. |
 | `assertVisible` with `enabled`, `checked`, `focused` or `selected` | `await expect(locator).toBeVisible()`, then `toBeEnabled()` or `toBeDisabled()`, `toBeChecked()`, `toBeFocused()` or `toBeSelected()` on the same locator. For `checked: false`, `focused: false` or `selected: false`, use `.not`, for example `await expect(locator).not.toBeChecked()`. The state assertions alone also pass on a hidden element. |
@@ -177,7 +177,7 @@ The test runner connects the device and launches the app, so the test has no `la
 | `waitForAnimationToEnd` | Delete it if an action comes next: an action waits until its element is stable. If a different element is the one that moves, first wait with an `expect()` for the state after the animation. If a screenshot comes next, first wait with an `expect()` for an element of the final screen, and tell the user. To stop system animations, set `use.animations: 'off'` in the config. |
 | `scrollUntilVisible` with `direction: DOWN`, or no direction | `await locator.scrollIntoViewIfNeeded()` |
 | `scrollUntilVisible` with `direction: UP` | `await locator.scrollIntoViewIfNeeded({ direction: 'down' })`. The Mobilewright direction is the direction of the swipe. |
-| `scrollUntilVisible` with `timeout` | The limit is a number of swipes, not a time: `scrollIntoViewIfNeeded({ maxSwipes: 20 })`. The default is 10. |
+| `scrollUntilVisible` with `timeout` | The limit is a number of swipes, not a time: `scrollIntoViewIfNeeded({ maxSwipes: 20 })`. The default is 10. Use a number that is enough for the list, and tell the user that the time limit is gone. |
 | `scroll` | `await screen.swipe('up')` |
 | `swipe` with `direction: LEFT` | `await screen.swipe('left')` |
 | `swipe` with `from` and `direction` | `await locator.swipe({ direction: 'left' })` |
@@ -210,14 +210,14 @@ For a command that isn't in the table or in section 11, read the page for that s
 | `enabled`, `checked`, `focused`, `selected` in an action, such as `tapOn` | A locator can't select by state. Find a locator that matches only the element that the flow means, check its state with the matching `expect()`, then do the action. If only the state tells the elements apart, put a `// TODO(maestro):` comment that names the selector, and tell the user. |
 | `below`, `above`, `leftOf`, `rightOf` | No equivalent. Find a test id, a role with a name, or `nth()`. If none identifies the element, tell the user. |
 | `childOf` | A chained locator: `screen.getByTestId('row').getByText('Delete')`. The two match at any depth. |
-| `containsDescendants` | `filter()`, once for each descendant: `screen.getByRole('listitem').filter({ hasText: 'Milk' })` |
+| `containsDescendants` | `filter({ has })`, once for each descendant selector: `screen.getByRole('listitem').filter({ has: screen.getByText('Milk') })`. Don't use `hasText`: the string `'Milk'` also matches `Milkshake`, and the text of the element itself. |
 | `containsChild` | The same `filter()`, but it isn't exact: `containsChild` matches only a direct child, and `filter()` matches at any depth. Check in the snapshot that the locator finds only the element that the flow means. If it finds more, use a test id. If there is none, put a `// TODO(maestro): containsChild` comment and tell the user. |
 | `point: 50%,50%` | `screen.tap(x, y)` (section 5) |
 | `traits`, `width`, `height`, `tolerance` | No equivalent. Tell the user. |
 
 Maestro reads `text` as a regular expression that must match the full text, and it ignores case. A Mobilewright string must match the full text exactly, in the same case. So:
 
-- A Maestro text that is plain text stays a string. Use the case that the app shows. Text such as `Total: $9.99` or `I'm 18 or older.` is plain text, although `.` and `$` have a meaning in a regular expression: the author wrote the text that the app shows.
+- A Maestro text that is plain text stays a string. Use the case that the app shows. Text such as `Total: $9.99` or `I'm 18 or older.` is plain text, although `.` and `$` have a meaning in a regular expression: the author wrote the text that the app shows. Maestro also accepts a text that is equal to the pattern. If the app shows a different text, such as `A-B` for `A.B`, the text is a pattern.
 - A Maestro text that is a pattern becomes a regular expression with `^` and `$`. Use the case that the app shows, or add the `i` flag. In the regular expression, escape the characters of the plain part that have a meaning in a regular expression, such as `.`, `?`, `(` and `+`.
 - Maestro text that escapes a character, such as `\$9\.99`, becomes the plain string `'$9.99'`.
 
