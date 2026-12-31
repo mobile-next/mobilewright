@@ -48,7 +48,7 @@ Do only the stage the user asked for, then stop and report (section 12). If the 
 
    | Maestro | Mobilewright |
    | --- | --- |
-   | `appId` in the flow header | `bundleId` |
+   | `appId` in the flow header | `bundleId`. If the flows have different app ids, set the most common one in the config. In the test file of each other flow, add `test.use({ bundleId: '<its appId>' })` at the top level. If the id is different on each platform, set `bundleId` in the `use` of each project. |
    | The app that CI installs before `maestro test` | `installApps: '../builds/app.apk'`. Relative paths start from the directory of the config file. |
    | `maestro --device <id> test`, `--udid` | `deviceId` (local devices only), `deviceName` or `osVersion` |
    | `maestro --platform ios test` | `--project=ios` |
@@ -154,7 +154,8 @@ The test runner connects the device and launches the app, so the test has no `la
 | `stopApp`, `killApp` | `await device.terminateApp(app.bundleId)`. There is no separate command for the process death that `killApp` causes on Android. |
 | `tapOn` | `await locator.tap()`. It doesn't scroll: call `scrollIntoViewIfNeeded()` first for an element that is off the screen. |
 | `tapOn` with `repeat: 3` | A `for` loop of `tap()` calls |
-| `tapOn` with `retryTapIfNoChange` or `waitToSettleTimeoutMs` | Delete the option. Mobilewright doesn't tap again. |
+| `tapOn` with `retryTapIfNoChange: true` | No equivalent: Mobilewright taps once. Write the `tap()`, put a `// TODO(maestro): retryTapIfNoChange` comment on it, and tell the user. |
+| `tapOn` with `retryTapIfNoChange: false` or `waitToSettleTimeoutMs` | Delete the option. |
 | `tapOn` with `point: 50%,50%` and no selector | `const size = await device.screenSize(); await screen.tap(size.width / 2, size.height / 2);` |
 | `tapOn` with a selector and `point: 90%,50%` | The point is relative to the element: `const box = await locator.boundingBox(); await screen.tap(box.x + box.width * 0.9, box.y + box.height * 0.5);` |
 | `doubleTapOn` | `await locator.doubleTap()` |
@@ -207,7 +208,9 @@ For a command that isn't in the table or in section 11, read the page for that s
 | `index: 2` | `locator.nth(2)`. Also `locator.first()` and `locator.last()`. |
 | `enabled`, `checked`, `focused`, `selected` in an assertion | The matching `expect()` (section 5) |
 | `below`, `above`, `leftOf`, `rightOf` | No equivalent. Find a test id, a role with a name, or `nth()`. If none identifies the element, tell the user. |
-| `childOf`, `containsChild`, `containsDescendants` | Chained locators and `filter()`: `screen.getByTestId('row').getByText('Delete')`, `screen.getByRole('listitem').filter({ hasText: 'Milk' })` |
+| `childOf` | A chained locator: `screen.getByTestId('row').getByText('Delete')`. The two match at any depth. |
+| `containsDescendants` | `filter()`, once for each descendant: `screen.getByRole('listitem').filter({ hasText: 'Milk' })` |
+| `containsChild` | The same `filter()`, but it isn't exact: `containsChild` matches only a direct child, and `filter()` matches at any depth. Check in the snapshot that the locator finds only the element that the flow means. If it finds more, use a test id. If there is none, put a `// TODO(maestro): containsChild` comment and tell the user. |
 | `point: 50%,50%` | `screen.tap(x, y)` (section 5) |
 | `traits`, `width`, `height`, `tolerance` | No equivalent. Tell the user. |
 
@@ -329,6 +332,7 @@ These Maestro commands have no equivalent. Keep the rest of the test, put a `// 
 - **`id` as a regular expression.**
 - **`setOrientation: LANDSCAPE_RIGHT` and `UPSIDE_DOWN`** as separate orientations.
 - **`below`, `above`, `leftOf`, `rightOf`, `traits`, `width`, `height`.**
+- **`retryTapIfNoChange: true`.** Mobilewright taps once.
 - **`executionOrder`.**
 - **Web flows**, with `url` in the flow header. Mobilewright tests apps, and web views in apps.
 - **`faker` and the other Maestro JavaScript helpers.**

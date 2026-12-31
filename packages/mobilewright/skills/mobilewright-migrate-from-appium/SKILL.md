@@ -135,7 +135,7 @@ The test runner connects the device and launches the app, so the test has no `dr
 | `find_element(AppiumBy.ACCESSIBILITY_ID, 'x')` on Android | `screen.getByLabel('x')` (the `content-desc`) |
 | `find_element(AppiumBy.ID, 'com.example.app:id/x')` on Android | `screen.getByTestId('x')` |
 | `find_element(AppiumBy.XPATH, ...)` | `screen.getByRole('button', { name: 'Sign in' })`, `getByText()`, `filter()` |
-| XPath `contains(@label, 'x')`, `starts-with(@label, 'x')` | A regular expression, with the role of the element: `screen.getByRole('text', { name: /x/ })`, `screen.getByRole('button', { name: /^x/ })`. A string name must match the full name. |
+| XPath `contains(@label, 'x')`, `starts-with(@label, 'x')` | A regular expression, with the role of the element: `screen.getByRole('text', { name: /x/ })`, `screen.getByRole('button', { name: /^x/ })`. A string name must match the full name. In the expression, escape the characters that have a meaning in a regular expression, such as `.`, `?` and `(`: the text `a.b` becomes `/a\.b/`. |
 | XPath `following-sibling::`, `preceding-sibling::`, `parent::` | No equivalent. First look for a test id, or a container to chain from. If there is none, ask the user to add a test id. Don't use the screen order as a replacement: a nested element can come between two siblings, and then the test checks the wrong element. |
 | `find_element(AppiumBy.CLASS_NAME, ...)` | `screen.getByRole('textfield')` or `screen.getByType('android.widget.EditText')` |
 | `IOS_PREDICATE`, `IOS_CLASS_CHAIN`, `ANDROID_UIAUTOMATOR` | A role, test id, label or text locator, narrowed with `filter()`, `nth()` and chained locators. |
@@ -156,7 +156,7 @@ The test runner connects the device and launches the app, so the test has no `dr
 | `driver.background_app(3)` | No single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` doesn't stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
-| A pytest hook that saves a screenshot when a test fails | Delete it. The test runner attaches a screenshot of a failed test to the report (`screenshot: 'only-on-failure'` is the default). |
+| A pytest hook that saves a screenshot when a test fails | Delete it. The test runner attaches a screenshot of a failed test to the report (`screenshot: 'only-on-failure'` is the default). If something else reads the files of the hook, such as a CI upload step, make it use `mobilewright-report/`, or save the screenshot to the same path in a `test.afterEach`. |
 | `driver.orientation = 'LANDSCAPE'` | `await device.setOrientation('landscape')` |
 | `driver.set_location(lat, lon, alt)` | `await device.setGeolocation({ latitude, longitude })`. There is no altitude. |
 | `driver.back()` | Android: `await screen.goBack()`. iOS: tap the back button, for example `screen.getByRole('button', { name: 'Back' })`. |
@@ -181,7 +181,8 @@ An action waits until its element is visible, enabled and stable. An `expect()` 
 - The next action or `expect()` checks the same condition: delete the wait.
 - It doesn't: replace the wait with an `expect()` on that condition. A wait until a spinner goes away becomes `await expect(spinner).toBeHidden()`.
 - The condition isn't on the screen: `await expect.poll(() => ...).toBe(...)`.
-- The test checks that an element doesn't appear for a time, with a sleep or with a short wait that it expects to fail, such as `assert not is_visible(locator, timeout=2)`: use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. It looks for the element during the full 2 seconds. `toBeHidden()` alone passes at once, and a sleep before it misses an element that appears and goes away.
+- The test checks that an element doesn't appear at any moment of a time, for example with a short wait that it expects to fail, such as `assert not is_visible(locator, timeout=2)`: use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. It looks for the element during the full 2 seconds. `toBeHidden()` alone passes at once, and a sleep before it misses an element that appears and goes away.
+- The test sleeps and then checks once that an element isn't there, and the element can show during the sleep, such as a spinner: the check above would fail. If the element must show first, wait for it with `toBeVisible()`, then use `toBeHidden()`. If not, keep the sleep and check once after it: `expect(await locator.isVisible()).toBe(false)`.
 - The sleep is part of what the test checks for another reason, such as the time that the app stays in the background: keep it as `await new Promise(r => setTimeout(r, 2_000))` and tell the user.
 
 Actions and `expect()` stop after 5 seconds by default. If most Appium waits use one duration, set `use.actionTimeout` and `expect.timeout` in the config to it. If one wait is longer, pass `{ timeout }` to that action or `expect()`. `expect.poll()` stops after 5 seconds, and `expect.timeout` doesn't change it: pass `{ timeout }` to `expect.poll()`. Keep the test `timeout` longer than the longest wait in the test.

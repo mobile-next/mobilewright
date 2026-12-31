@@ -171,7 +171,7 @@ export default defineConfig({
 | `find_element(AppiumBy.ACCESSIBILITY_ID, 'x')` on Android | `screen.getByLabel('x')` (the `content-desc`) |
 | `find_element(AppiumBy.ID, 'com.example.app:id/x')` on Android | `screen.getByTestId('x')` |
 | `find_element(AppiumBy.XPATH, ...)` | `screen.getByRole('button', { name: 'Sign in' })`, `getByText()`, `filter()` |
-| XPath `contains(@label, 'x')`, `starts-with(@label, 'x')` | A regular expression, with the role of the element: `screen.getByRole('text', { name: /x/ })`, `screen.getByRole('button', { name: /^x/ })`. A string name must match the full name. |
+| XPath `contains(@label, 'x')`, `starts-with(@label, 'x')` | A regular expression, with the role of the element: `screen.getByRole('text', { name: /x/ })`, `screen.getByRole('button', { name: /^x/ })`. A string name must match the full name. In the expression, escape the characters that have a meaning in a regular expression, such as `.`, `?` and `(`: the text `a.b` becomes `/a\.b/`. |
 | XPath `following-sibling::`, `preceding-sibling::`, `parent::` | Not supported. Use a test id, or chain from a container. If there is none, add a test id to the app. The screen order is not a safe replacement, because a nested element can come between two siblings. |
 | `find_element(AppiumBy.CLASS_NAME, ...)` | `screen.getByRole('textfield')` or `screen.getByType('android.widget.EditText')` |
 | `IOS_PREDICATE`, `IOS_CLASS_CHAIN`, `ANDROID_UIAUTOMATOR` | A role, test id, label or text locator. Use `filter()`, `nth()` and chained locators for the other part. |
@@ -184,7 +184,7 @@ export default defineConfig({
 | `element.is_displayed()` | In `assert element.is_displayed()`: `await expect(locator).toBeVisible()`. In an `if`, or where the test expects `False`: `await locator.isVisible()`, which returns a boolean. It looks at the screen once and does not wait. To wait, pass `{ timeout }`. |
 | `WebDriverWait(driver, 10).until(...)` | If the next action or `expect()` checks the same condition, delete it. See [Auto-waiting](./auto-waiting.md). If not, use an `expect()` that checks the condition, for example `await expect(locator).toHaveText('Ready')` or `toBeHidden()`. For a condition that is not on the screen, use `await expect.poll(() => ...).toBe(...)`. See [Assertions](./assertions.md). |
 | `driver.implicitly_wait(...)` | Not necessary for actions and `expect()`: delete it. `isVisible()` does not wait, so where an `if` depends on the implicit wait, pass the same time: `isVisible({ timeout: 2_000 })`. |
-| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. To check that an element does not appear for 2 seconds, use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. If the sleep is part of what the test checks for another reason, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
+| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. To check that an element does not appear at any moment for 2 seconds, use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`. If the element can show during the sleep and only the state after it matters, keep the sleep and use `expect(await locator.isVisible()).toBe(false)`. If the sleep is part of what the test checks for another reason, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
 | `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. See [Launch arguments](./launch-arguments.md). |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
@@ -192,7 +192,7 @@ export default defineConfig({
 | `driver.background_app(3)` | There is no single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` does not stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
-| A pytest hook that saves a screenshot when a test fails | Not necessary. The test runner attaches a screenshot of a failed test to the report. See [Fixtures](../test/fixtures.md). |
+| A pytest hook that saves a screenshot when a test fails | Not necessary. The test runner attaches a screenshot of a failed test to the report. See [Fixtures](../test/fixtures.md). If a CI step uploads the files of the hook, change the step to upload `mobilewright-report/`. |
 | `driver.orientation = 'LANDSCAPE'` | `await device.setOrientation('landscape')` |
 | `driver.set_location(lat, lon, alt)` | `await device.setGeolocation({ latitude, longitude })`. There is no altitude. See [Geolocation](./geolocation.md). |
 | `driver.back()` | Android: `await screen.goBack()`. iOS: tap the back button, for example `screen.getByRole('button', { name: 'Back' })`. |
