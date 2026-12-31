@@ -134,7 +134,7 @@ A Maestro command finds its element with a selector. In Mobilewright, you make a
 | `point: "50%,50%"` | `await screen.tap(x, y)`. Calculate `x` and `y` from `await device.screenSize()`. If the command also has a selector, the point is relative to that element: use `await locator.boundingBox()`. |
 | `enabled`, `checked`, `focused`, `selected` in an assertion | `toBeEnabled()`, `toBeDisabled()`, `toBeChecked()`, `toBeFocused()`, `toBeSelected()` |
 | `childOf: { id: basket }` | `screen.getByTestId('basket').getByText('Delete')`. The chained locator finds descendants at any depth. |
-| `containsChild`, `containsDescendants` | `locator.filter({ has: screen.getByText('Order 12345') })` or `locator.filter({ hasText: 'Order 12345' })` |
+| `containsChild`, `containsDescendants` | `locator.filter({ has: screen.getByText('Order 12345') })` or `locator.filter({ hasText: 'Order 12345' })`. The filter matches at any depth, but `containsChild` matches only a direct child. |
 | `above`, `below`, `leftOf`, `rightOf` | Not supported. Use a test id or a role, or chain from a container that holds the two elements. |
 | `traits: text`, `long-text`, `square` | Not supported. |
 | `width`, `height`, `tolerance` | Not supported. |
@@ -155,7 +155,7 @@ On Android and on iOS, `getByText()` reads the label when the element has no tex
 | Maestro command | Mobilewright |
 | --- | --- |
 | `launchApp` | Not necessary at the start of a test. The test runner stops the app and launches it again before each test. In the middle of a test: `await device.terminateApp(bundleId)`, then `await device.launchApp(bundleId)`. |
-| `launchApp` with `stopApp: false` | `await device.launchApp(bundleId)`. `launchApp()` does not stop an app that is running. |
+| `launchApp` with `stopApp: false` | `await device.launchApp(bundleId)`. `launchApp()` does not stop an app that is running. If this is the first command of the flow, also set `autoAppLaunch: false` for the file with `test.use()`. If not, the app starts again before the test. |
 | `launchApp` with `clearState: true` | Set `autoAppLaunch: false`. Then, in `test.beforeEach`, call `await app.clearData()` and `await device.launchApp(app.bundleId)`. See [Fixtures](../test/fixtures.md). |
 | `launchApp` with `arguments` | `use.appLaunchOptions: { args: { featureX: 'on' } }` in the config, or `device.launchApp(id, { args: { featureX: 'on' } })`. All values are strings. See [Launch arguments](./launch-arguments.md). |
 | `launchApp` with `permissions`, `setPermissions` | Not supported. See [Permissions](#permissions). |
