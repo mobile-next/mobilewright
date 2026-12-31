@@ -116,7 +116,7 @@ and obey it. Then migrate <path/to/test_login.py> from Appium to Mobilewright.
 | Appium capability | Mobilewright |
 | --- | --- |
 | `platformName` | `platform: 'ios'` or `platform: 'android'` |
-| `appium:deviceName` | `deviceName: /iPhone 16/` (a regular expression) |
+| `appium:deviceName` | `deviceName: /iPhone 16/` (a regular expression). `/iPhone 16/` also matches "iPhone 16 Pro". For the exact name on a local device, use `/^iPhone 16$/`. A cloud provider can read the expression as plain text, so do not use `^` and `$` there. |
 | `appium:udid` | `deviceId` (local devices only) |
 | `appium:platformVersion` | `osVersion: '17'` or a range such as `'>=17 <19'` |
 | `appium:app` | `installApps: './builds/app.apk'`. For iOS simulators, use a `.zip` file, not a `.app` directory. |
@@ -126,7 +126,7 @@ and obey it. Then migrate <path/to/test_login.py> from Appium to Mobilewright.
 | `appium:processArguments` (iOS) | `appLaunchOptions: { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } }`. The pair `'-featureX', 'on'` becomes one key and value, without the `-`. A flag with no value, such as `--uitesting`, is not supported. See [Launch arguments](./launch-arguments.md). |
 | `appium:optionalIntentArguments` (Android) | `appLaunchOptions: { args: { featureX: 'on' } }` for `--es featureX on`. All values are sent as strings. Typed extras, such as `--ez` and `--ei`, are not supported. |
 | `appium:automationName`, `appium:newCommandTimeout` | Not necessary. Delete them. |
-| `appium:noReset`, `appium:fullReset` | `autoAppLaunch` starts the app again before each test. For clean app data, call `device.clearAppData(bundleId)` and then `device.launchApp(bundleId)`. Clearing the data stops the app. |
+| `appium:noReset`, `appium:fullReset` | `autoAppLaunch` stops the app and starts it again before each test. For clean app data, call `device.clearAppData(bundleId)` and then `device.launchApp(bundleId)`. Clearing the data stops the app. |
 | The Appium server URL, or the cloud hub URL | `driver`. The default is a local device. See [Cloud providers](#cloud-providers). |
 
 All the options are in [Configuration](../test/configuration.md). For iOS and Android in
@@ -167,31 +167,40 @@ export default defineConfig({
 | Appium (Python) | Mobilewright |
 | --- | --- |
 | `driver = webdriver.Remote(url, options=...)` | The `screen` and `device` [fixtures](../test/fixtures.md). The test runner connects the device. |
-| `find_element(AppiumBy.ACCESSIBILITY_ID, 'x')` on iOS | `screen.getByTestId('x')`. If the element has no identifier, use `screen.getByLabel('x')`. |
+| `find_element(AppiumBy.ACCESSIBILITY_ID, 'x')` on iOS | `screen.getByTestId('x')`. If the element has no identifier, use `screen.getByRole('button', { name: 'x' })` or `screen.getByLabel('x')`. Appium reads the identifier first and then the label. A SwiftUI icon button has the name of its SF Symbol as its identifier, for example `cart`. A label can also match an image that has the same label, so the role with a name is more specific. |
 | `find_element(AppiumBy.ACCESSIBILITY_ID, 'x')` on Android | `screen.getByLabel('x')` (the `content-desc`) |
 | `find_element(AppiumBy.ID, 'com.example.app:id/x')` on Android | `screen.getByTestId('x')` |
 | `find_element(AppiumBy.XPATH, ...)` | `screen.getByRole('button', { name: 'Sign in' })`, `getByText()`, `filter()` |
+| XPath `contains(@label, 'x')`, `starts-with(@label, 'x')` | A regular expression, with the role of the element: `screen.getByRole('text', { name: /x/ })`, `screen.getByRole('button', { name: /^x/ })`. A string name must match the full name. In the expression, escape the characters that have a meaning in a regular expression, such as `.`, `?` and `(`: the text `a.b` becomes `/a\.b/`. |
+| XPath `following-sibling::`, `preceding-sibling::`, `parent::` | Not supported. Use a test id, or chain from a container. If there is none, add a test id to the app. The screen order is not a safe replacement, because a nested element can come between two siblings. |
 | `find_element(AppiumBy.CLASS_NAME, ...)` | `screen.getByRole('textfield')` or `screen.getByType('android.widget.EditText')` |
 | `IOS_PREDICATE`, `IOS_CLASS_CHAIN`, `ANDROID_UIAUTOMATOR` | A role, test id, label or text locator. Use `filter()`, `nth()` and chained locators for the other part. |
 | `find_elements(...)` | `locator.all()`, `locator.count()`, `locator.nth(i)` |
 | `element.click()` | `await locator.tap()` |
 | `element.send_keys('text')` | `await locator.fill('text')`. `fill()` replaces the text in the field. If the Appium test adds text to a field that has text, fill the full value. For a secret, use `fill(value, { mask: true })`: the step title then shows `***`. A screenshot of a failed test can still show the field. See [Actions](./actions.md). |
 | `element.clear()` | `await locator.clear()` |
-| `element.text` | `await locator.getText()`, or `await expect(locator).toHaveText('...')` |
-| `element.is_displayed()` | `await locator.isVisible()`, or `await expect(locator).toBeVisible()` |
+| `element.text`, `element.get_attribute('label')` | `await locator.getText()`, or `await expect(locator).toHaveText('...')`. On iOS, the text of an element is its label. |
+| `element.get_attribute('value')` | `await locator.getValue()`, or `await expect(locator).toHaveValue('...')` |
+| `element.is_displayed()` | In `assert element.is_displayed()`: `await expect(locator).toBeVisible()`. In an `if`, or where the test expects `False`: `await locator.isVisible()`, which returns a boolean. It looks at the screen once and does not wait. To wait, pass `{ timeout }`. |
 | `WebDriverWait(driver, 10).until(...)` | If the next action or `expect()` checks the same condition, delete it. See [Auto-waiting](./auto-waiting.md). If not, use an `expect()` that checks the condition, for example `await expect(locator).toHaveText('Ready')` or `toBeHidden()`. For a condition that is not on the screen, use `await expect.poll(() => ...).toBe(...)`. See [Assertions](./assertions.md). |
-| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. If the sleep is part of what the test checks, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
+| `driver.implicitly_wait(...)` | Not necessary for actions and `expect()`, which wait 5 seconds by default: delete it. If the implicit wait is longer, set `use.actionTimeout` and `expect.timeout` in the config to it. `isVisible()` does not wait, so where an `if` depends on the implicit wait, pass the same time: `isVisible({ timeout: 2_000 })`. |
+| `time.sleep(2)` | Find what the sleep waits for, and use an `expect()` or `expect.poll()` for that condition. To check that an element does not appear for 2 seconds, use `expect(await locator.isVisible({ timeout: 2_000 })).toBe(false)`, which looks at the screen about every 100 ms. If the element can show during the sleep and only the state after it matters, keep the sleep and use `expect(await locator.isVisible()).toBe(false)`. If the sleep is part of what the test checks for another reason, keep a wait, for example `await new Promise(r => setTimeout(r, 2_000))`. |
 | `driver.activate_app(id)` | `await device.launchApp(id)` |
 | `mobile: launchApp` with `arguments` or `environment` | `await device.launchApp(id, { args: { featureX: 'on' }, env: { LOG_LEVEL: 'debug' } })`. `env` is for iOS only. If the app is already running, call `device.terminateApp(id)` first. See [Launch arguments](./launch-arguments.md). |
 | `driver.terminate_app(id)` | `await device.terminateApp(id)` |
+| A fixture that calls `terminate_app` and `activate_app` before each test | Not necessary for the app in the config's `bundleId`: `autoAppLaunch` does this. If the fixture launches the app with arguments or environment variables, move them to `appLaunchOptions` in the config (`args`, `env`). If it needs `activity` or `locales`, keep the hook and set `autoAppLaunch: false`. If the fixture restarts a different app, or if the config sets `autoAppLaunch: false`, call `await terminateAppIfRunning(device, id)` and then `await device.launchApp(id)` in `test.beforeEach`. Launch each app only once in the hook, with the options that the suite needs, such as `{ activity }` or `{ locales }`. Import `terminateAppIfRunning` from `mobilewright`: on a real iPhone, `device.terminateApp()` fails when the app is not running. |
+| `driver.background_app(3)` | There is no single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` does not stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
+| A pytest hook that saves a screenshot when a test fails | Not necessary. The test runner attaches a screenshot of a failed test to the report. See [Fixtures](../test/fixtures.md). A test that uses only `device` gets no screenshot: add the `screen` fixture to it. If a CI step uploads the files of the hook, add the `html` reporter to the config and change the step to upload `mobilewright-report/`. |
 | `driver.orientation = 'LANDSCAPE'` | `await device.setOrientation('landscape')` |
 | `driver.set_location(lat, lon, alt)` | `await device.setGeolocation({ latitude, longitude })`. There is no altitude. See [Geolocation](./geolocation.md). |
 | `driver.back()` | Android: `await screen.goBack()`. iOS: tap the back button, for example `screen.getByRole('button', { name: 'Back' })`. |
 | `driver.press_keycode(...)`, `mobile: pressButton` | `await screen.pressButton('HOME')`. Other buttons: `'BACK'`, `'ENTER'`, `'POWER'`, `'VOLUME_UP'`, `'VOLUME_DOWN'`. |
 | Swipe and scroll with W3C actions, `mobile: scroll` | `await locator.swipe({ direction: 'up' })`, `await locator.scrollIntoViewIfNeeded()`, `await screen.swipe('up')`, `screen.gesture()` |
 | `driver.switch_to.context('WEBVIEW_...')` | `const page = await screen.getByWebView().page();` Then use `page` as a Playwright page. The app must be a debug build. See [WebViews](./webviews.md). |
+| `alert.text` | `dialog.title()` and `dialog.message()`. On iOS, an alert with one text has it in the title, and the message is empty. |
+| `driver.switch_to.alert.dismiss()` | `await dialog.dismiss()` |
 | `driver.switch_to.alert.accept()` | For one alert: `const dialog = await screen.waitForEvent('dialog'); await dialog.accept();`. For each alert in the test: `screen.on('dialog', d => d.accept())`, which acts only while an action or `expect()` runs. See [Dialogs](./dialogs.md). |
 | `driver.get('myapp://...')`, `mobile: deepLink` | `await device.openUrl('myapp://...')`. See [Deep links](./deep-links.md). |
 | pytest fixtures in `conftest.py` | Mobilewright [fixtures](../test/fixtures.md) |
@@ -238,16 +247,16 @@ This is the same test in Mobilewright:
 import { test, expect } from '@mobilewright/test';
 
 test('unknown coupon is rejected', async ({ screen }) => {
-  await screen.getByLabel('New Order').tap();
-  await screen.getByText('Ameglian Major Cow').scrollIntoViewIfNeeded();
-  await screen.getByText('Ameglian Major Cow').tap();
-  await screen.getByLabel('Add to Order').tap();
-  await screen.getByText('View Order').tap();
+  await screen.getByRole('button', { name: 'New Order' }).tap();
+  await screen.getByRole('text', { name: 'Ameglian Major Cow' }).scrollIntoViewIfNeeded();
+  await screen.getByRole('text', { name: 'Ameglian Major Cow' }).tap();
+  await screen.getByRole('button', { name: 'Add to Order' }).tap();
+  await screen.getByRole('button', { name: /^View Order/ }).tap();
 
-  await screen.getByLabel('Coupon code').fill('ZAPHOD');
-  await screen.getByText('Apply').tap();
+  await screen.getByRole('textfield', { name: 'Coupon code' }).fill('ZAPHOD');
+  await screen.getByRole('button', { name: 'Apply' }).tap();
 
-  await expect(screen.getByText('Invalid coupon code')).toBeVisible();
+  await expect(screen.getByRole('text', { name: 'Invalid coupon code' })).toBeVisible();
 });
 ```
 
@@ -259,9 +268,9 @@ These are the differences:
   set `use.actionTimeout` and `expect.timeout` to `10_000` in the config. See
   [Timeouts](../test/timeouts.md).
 - `scrollIntoViewIfNeeded()` replaces the `mobile: scroll` script.
-- `getByText('Apply')` replaces the XPath. It does not use the iOS element type.
-- Milliways has no accessibility identifiers, so this test uses labels and text. If
-  your app has identifiers, use `getByTestId()`.
+- `getByRole('button', { name: 'Apply' })` replaces the XPath. It does not use the iOS element type.
+- The elements in this test have no accessibility identifiers, so the test uses roles
+  and names. If your app has identifiers, use `getByTestId()`.
 
 ## Cloud providers
 

@@ -147,9 +147,9 @@ codex plugin add mobilewright@mobilewright
 
 In Cursor, copy `packages/mobilewright` into `~/.cursor/plugins/local/mobilewright`, then run **Developer: Reload Window**.
 
-The plugin also has the `mobilewright-migrate-from-appium` skill, which moves an Appium suite to Mobilewright one test suite at a time. See [Migrate from Appium](https://mobilewright.dev/docs/guides/migrate-from-appium).
+The plugin also has the `mobilewright-migrate-from-appium` skill, which moves an Appium suite to Mobilewright one test suite at a time. See [Migrate from Appium](https://mobilewright.dev/docs/guides/migrate-from-appium). The `mobilewright-migrate-from-maestro` skill moves Maestro YAML flows to Mobilewright one flow at a time.
 
-Both skills also ship in the npm package, at `mobilewright/skills/<skill-name>/SKILL.md`, for tools that read them from the installed package.
+The skills also ship in the npm package, at `mobilewright/skills/<skill-name>/SKILL.md`, for tools that read them from the installed package.
 
 ## Mobilewright CLI
 
