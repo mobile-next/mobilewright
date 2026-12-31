@@ -192,7 +192,7 @@ export default defineConfig({
 | `driver.background_app(3)` | There is no single call. `await screen.pressButton('HOME')`, wait 3 seconds, then `await device.launchApp(id)`. `launchApp()` does not stop an app that is running, so the app keeps its state. |
 | `driver.install_app(path)`, `driver.remove_app(id)` | `await device.installApp(path)`, `await device.uninstallApp(id)` |
 | `driver.get_screenshot_as_file(path)` | `await screen.screenshot({ path })` |
-| A pytest hook that saves a screenshot when a test fails | Not necessary. The test runner attaches a screenshot of a failed test to the report. See [Fixtures](../test/fixtures.md). If a CI step uploads the files of the hook, change the step to upload `mobilewright-report/`. |
+| A pytest hook that saves a screenshot when a test fails | Not necessary. The test runner attaches a screenshot of a failed test to the report. See [Fixtures](../test/fixtures.md). If a CI step uploads the files of the hook, add the `html` reporter to the config and change the step to upload `mobilewright-report/`. |
 | `driver.orientation = 'LANDSCAPE'` | `await device.setOrientation('landscape')` |
 | `driver.set_location(lat, lon, alt)` | `await device.setGeolocation({ latitude, longitude })`. There is no altitude. See [Geolocation](./geolocation.md). |
 | `driver.back()` | Android: `await screen.goBack()`. iOS: tap the back button, for example `screen.getByRole('button', { name: 'Back' })`. |
