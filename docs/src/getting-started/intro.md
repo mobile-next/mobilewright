@@ -143,8 +143,10 @@ A1B2C3D4-E5F6-4A7B-8C9D-0E1F2A3B4C5D    iPhone 17                ios       simul
 A simulator is ready when its state is `online`. An emulator can show `online` before Android finishes the boot. The first boot can take more than a minute. The emulator is ready when this command prints `1`:
 
 ```bash
-adb shell getprop sys.boot_completed
+adb -e shell getprop sys.boot_completed
 ```
+
+The `-e` option selects the emulator when a phone is also connected. If more than one emulator is running, use `adb -s <serial>` instead, with the serial from `adb devices`.
 
 If the device is missing from the list, wait, then run `npx mobilewright devices` again.
 
