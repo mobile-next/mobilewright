@@ -140,6 +140,7 @@ await device.close();
 ```
 
 The recorded steps are the same for both. Codegen remembers your choice for next time.
+See [Library](./library.md) for how to run a standalone script.
 
 ## Editing the code
 

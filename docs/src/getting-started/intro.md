@@ -16,6 +16,19 @@ Mobilewright is an end-to-end testing framework for mobile applications. It prov
 - **TypeScript-first** — Full type safety and autocompletion
 - **Agent-ready** — Built for AI agent integration
 
+## Choose how to use Mobilewright
+
+Mobilewright has four parts. Each part has its own package:
+
+| | Use it to | Install or start |
+|---|---|---|
+| [Mobilewright Test](#installing-mobilewright) | Write and run end-to-end tests | `npm init mobilewright@latest` |
+| [Mobilewright CLI](../agent-cli/introduction.md) | Let a coding agent control a device with shell commands | `npm install -g @mobilewright/cli@latest` |
+| [Mobilewright MCP](../guides/mcp-to-ci.md#1-add-mobilewright-mcp-to-your-agent) | Give an MCP client tools that control a device | `npx -y @mobilewright/mcp@latest` |
+| [Mobilewright Library](../guides/library.md) | Control a device from a Node.js script | `npm install mobilewright` |
+
+The rest of this page sets up Mobilewright Test.
+
 ## Requirements
 
 Mobilewright drives real simulators, emulators and devices, so it needs a working mobile toolchain on your machine before the first test can run.
