@@ -1,8 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { setImmediate } from 'node:timers/promises';
 import type { DeviceAllocator } from '@mobilewright/protocol';
 import { DevicePool } from './device-pool.js';
 import { NoDeviceAvailableError } from './ports.js';
 import type { AllocatedDevice } from './ports.js';
+
+type NamedDevice = AllocatedDevice & { name: string };
 
 /** Fake driver exposing only allocate()/release() — all DevicePool needs, no cast required. */
 function fakeDriver(impl: Pick<DeviceAllocator, 'allocate' | 'release'>): DeviceAllocator {
@@ -64,6 +67,71 @@ test('a second concurrent allocate when no free slot triggers parallel allocatio
   const ids = [a.deviceId, b.deviceId].sort();
   expect(ids).toEqual(['d1', 'd2']);
   expect(calls).toBe(2);
+});
+
+test('one slot can switch from iOS to Android after the iOS device is released', async () => {
+  const driver = makeDriver([
+    { deviceId: 'iphone', platform: 'ios' },
+    { deviceId: 'pixel', platform: 'android' },
+  ]);
+  const pool = new DevicePool({ driver, maxSlots: 1 });
+
+  const iphone = await pool.allocate({ platform: 'ios' });
+  await pool.release(iphone.allocationId);
+
+  try {
+    // The fake allocator resolves immediately. Bound the wait if the request never reaches it.
+    const deviceId = await Promise.race([
+      pool.allocate({ platform: 'android' }).then((handle) => handle.deviceId),
+      setImmediate('Android allocation is still queued'),
+    ]);
+    expect(deviceId).toBe('pixel');
+  } finally {
+    await pool.shutdown();
+  }
+});
+
+test('parallel requests receive different devices when two are available', async () => {
+  const devices = ['pixel-1', 'pixel-2'];
+  const driver = fakeDriver({
+    async allocate(_criteria, takenDeviceIds) {
+      const deviceId = devices.find((id) => !takenDeviceIds.has(id));
+      if (!deviceId) {
+        throw new NoDeviceAvailableError('all devices are in use');
+      }
+      return { deviceId, platform: 'android' };
+    },
+    async release() {},
+  });
+  const pool = new DevicePool({ driver, maxSlots: 2 });
+
+  try {
+    const [first, second] = await Promise.all([
+      pool.allocate({ platform: 'android' }),
+      pool.allocate({ platform: 'android' }),
+    ]);
+    expect([first.deviceId, second.deviceId].sort()).toEqual(['pixel-1', 'pixel-2']);
+  } finally {
+    await pool.shutdown();
+  }
+});
+
+test('a released device is only reused when its name matches the request', async () => {
+  const devices: NamedDevice[] = [
+    { deviceId: 'pixel', name: 'Pixel 9a', platform: 'android' },
+    { deviceId: 'galaxy', name: 'Galaxy S25', platform: 'android' },
+  ];
+  const pool = new DevicePool({ driver: makeDriver(devices), maxSlots: 2 });
+
+  try {
+    const pixel = await pool.allocate({ platform: 'android', deviceNamePattern: '^Pixel 9a$' });
+    await pool.release(pixel.allocationId);
+
+    const galaxy = await pool.allocate({ platform: 'android', deviceNamePattern: '^Galaxy S25$' });
+    expect(galaxy.deviceId).toBe('galaxy');
+  } finally {
+    await pool.shutdown();
+  }
 });
 
 test('waiter resolves when an existing allocated slot is released', async () => {
@@ -181,6 +249,36 @@ test('install tracking persists across releases of the same slot', async () => {
   const second = await pool.allocate({ platform: 'ios' });
 
   expect(pool.isAppInstalled(second.allocationId, 'app.ipa')).toBe(true);
+});
+
+test('switching app builds from A to B and back to A reinstalls A', async () => {
+  const buildA = 'build-a/Playground.apk';
+  const buildB = 'build-b/Playground.apk';
+  const driver = makeDriver([{ deviceId: 'pixel', platform: 'android' }]);
+  const pool = new DevicePool({ driver, maxSlots: 1 });
+  let runningBuild: string | undefined;
+
+  async function runProjectUsingBuild(appPath: string): Promise<string | undefined> {
+    const handle = await pool.allocate({ platform: 'android', installApps: [appPath] });
+    try {
+      if (!pool.isAppInstalled(handle.allocationId, appPath)) {
+        // Both archives replace the same app on this device.
+        runningBuild = appPath;
+        pool.recordAppInstalled(handle.allocationId, appPath);
+      }
+      return runningBuild;
+    } finally {
+      await pool.release(handle.allocationId);
+    }
+  }
+
+  try {
+    expect(await runProjectUsingBuild(buildA)).toBe(buildA);
+    expect(await runProjectUsingBuild(buildB)).toBe(buildB);
+    expect(await runProjectUsingBuild(buildA)).toBe(buildA);
+  } finally {
+    await pool.shutdown();
+  }
 });
 
 test('shutdown calls driver.release for every available slot', async () => {
