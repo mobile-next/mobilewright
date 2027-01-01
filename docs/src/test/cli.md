@@ -1,7 +1,7 @@
 ---
 sidebar_position: 1
 title: Command Line
-description: "Mobilewright command line reference: run and filter tests, open the HTML report, list devices, take screenshots, run doctor, and scaffold a project."
+description: "Mobilewright command line reference: run and filter tests, open the HTML report, list devices, take screenshots, install the device agent, run doctor, and scaffold a project."
 ---
 
 # Command Line
@@ -112,6 +112,22 @@ Target a specific device:
 ```bash
 npx mobilewright screenshot -d <device-id>
 ```
+
+## Install the device agent
+
+Simulators get the device agent automatically, and Android devices do not need one. Install the device agent on a real iPhone:
+
+```bash
+npx mobilewright install --device <device-id> --provisioning-profile /path/to/profile.mobileprovision
+```
+
+| Flag | Description |
+|------|-------------|
+| `-d, --device <id>` | ID of the device, from `npx mobilewright devices`. Without this flag, the command uses `deviceId` from the config, or the only online device. With several online devices, the command stops and lists them |
+| `--provisioning-profile <profile>` | Path to a development `.mobileprovision` file. Required for a real iPhone |
+| `--force` | Install again when the same version of the device agent is already on the device |
+
+See [Setting up a real iPhone](../getting-started/real-iphone.md) for the profile requirements and the common errors.
 
 ## Check environment
 

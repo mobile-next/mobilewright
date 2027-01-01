@@ -66,6 +66,10 @@ npx mobilewright doctor --category ios
 npx mobilewright doctor --json
 ```
 
+## The device agent on a real iPhone
+
+On a real iPhone, a test fails with `agent not installed` until you install the device agent with your own provisioning profile. [Setting up a real iPhone](../getting-started/real-iphone.md) has the steps, and the fix for each signing error.
+
 ## Debug logging
 
 Mobilewright uses the `DEBUG` environment variable for diagnostic logging. Logs are silent by default and only appear when enabled.

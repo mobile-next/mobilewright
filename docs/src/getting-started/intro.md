@@ -29,6 +29,7 @@ Mobilewright drives real simulators, emulators and devices, so it needs a workin
 
 - macOS 13 or newer.
 - Xcode, plus the Xcode Command Line Tools.
+- For a real iPhone, a device agent that you install with your own provisioning profile. Follow [Setting up a real iPhone](./real-iphone.md).
 
 **For Android**
 
@@ -395,6 +396,7 @@ This starts a local server at `localhost:9323` with an interactive report where 
 ## What's next
 
 - [Setting up on Windows](./windows.md) — Node, Android SDK and hardware acceleration on Windows 11.
+- [Setting up a real iPhone](./real-iphone.md) — Developer Mode, the device agent and its provisioning profile.
 - [Writing Tests](./writing-tests.md) — locators, actions and assertions.
 - [Running Tests](./running-tests.md) — filtering, reporters and exit codes.
 - [Configuration](../test/configuration.md) — every config option.
