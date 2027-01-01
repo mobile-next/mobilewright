@@ -237,7 +237,6 @@ test.describe('Locator', () => {
       const driver = createMockDriver(twoFields('fieldA', true));
       const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { pollInterval: 1 });
       let polls = 0;
-      const realHierarchy = driver.getViewHierarchy;
       driver.getViewHierarchy = async () => {
         polls++;
         // Focus reaches B on the third poll after the tap.
@@ -246,7 +245,98 @@ test.describe('Locator', () => {
       await locator.fill('two');
       expect(driver._tracker.fillCalls).toEqual([['two']]);
       expect(polls).toBeGreaterThanOrEqual(4);
-      void realHierarchy;
+    });
+
+    test('clears only the target after delayed focus', async () => {
+      const driver = createMockDriver(twoFields('fieldA', true));
+      const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { timeout: 200, pollInterval: 1 });
+      let polls = 0;
+      let a = 'one';
+      let b = 'two';
+      let focused = 'fieldA';
+      driver.getViewHierarchy = async () => {
+        polls++;
+        if (polls >= 4) {
+          focused = 'fieldB';
+        }
+        return twoFields(focused, true).map((field) => ({
+          ...field,
+          value: field.identifier === 'fieldA' ? a : b,
+        }));
+      };
+      const fill = driver.fill;
+      driver.fill = async (value) => {
+        await fill(value);
+        if (focused === 'fieldA') {
+          a = value;
+        } else {
+          b = value;
+        }
+      };
+      await locator.clear();
+      expect(a).toBe('one');
+      expect(b).toBe('');
+      expect(driver._tracker.fillCalls).toEqual([['']]);
+    });
+
+    test('fills immediately when the target already has focus', async () => {
+      const driver = createMockDriver(twoFields('fieldB', true));
+      const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { pollInterval: 1 });
+      let polls = 0;
+      let pollsAtTap = 0;
+      const tap = driver.tap;
+      driver.tap = async (...args) => {
+        pollsAtTap = polls;
+        await tap(...args);
+      };
+      driver.getViewHierarchy = async () => {
+        polls++;
+        return twoFields('fieldB', true);
+      };
+      await locator.fill('two');
+      expect(driver._tracker.fillCalls).toEqual([['two']]);
+      expect(polls - pollsAtTap).toBeLessThanOrEqual(1);
+    });
+
+    test('waits when focus metadata is temporarily missing after the tap', async () => {
+      const driver = createMockDriver(twoFields('none', false));
+      const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { timeout: 500, pollInterval: 1, stabilityDelay: 0 });
+      let tapped = false;
+      let reads = 0;
+      let focused = 'fieldA';
+      const writes: string[] = [];
+      driver.tap = async () => { tapped = true; };
+      driver.getViewHierarchy = async () => {
+        if (tapped && ++reads >= 3) {
+          focused = 'fieldB';
+          return twoFields(focused, true);
+        }
+        return twoFields('none', false);
+      };
+      driver.fill = async () => { writes.push(focused); };
+
+      await locator.fill('two');
+
+      expect(writes).toEqual(['fieldB']);
+    });
+
+    test('does not fill when another field reports focus and the target has no focus flag', async () => {
+      const fields = twoFields('fieldA', false);
+      const driver = createMockDriver(fields);
+      const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { timeout: 100, pollInterval: 1, stabilityDelay: 0 });
+
+      await expect(locator.fill('two')).rejects.toThrow(/did not take focus/);
+      expect(driver._tracker.fillCalls).toEqual([]);
+    });
+
+    test('does not fill when the target disappears after the tap', async () => {
+      const fields = twoFields('none', false);
+      const driver = createMockDriver(fields);
+      const locator = new Locator(driver, { kind: 'testId', value: 'fieldB' }, { timeout: 100, pollInterval: 1, stabilityDelay: 0 });
+      driver.tap = async () => { driver._setHierarchy([fields[0]]); };
+
+      await expect(locator.fill('two')).rejects.toThrow(/did not take focus/);
+      expect(driver._tracker.fillCalls).toEqual([]);
     });
 
     test('fails instead of writing into another field when focus never arrives', async () => {
