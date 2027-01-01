@@ -49,6 +49,8 @@ export interface ScrollIntoViewOptions {
 const DEFAULT_TIMEOUT = 5_000;
 const DEFAULT_POLL_INTERVAL = 100;
 const DEFAULT_STABILITY_DELAY = 50;
+// A closing keyboard needs about 250ms. Pressing BACK during that time would leave the screen instead.
+const KEYBOARD_CLOSE_GRACE = 600;
 
 export class Locator {
   /** Create a root locator that searches the entire view hierarchy. */
@@ -278,6 +280,11 @@ export class Locator {
     }
   }
 
+  private async _isUnderKeyboard(node: ViewNode): Promise<boolean> {
+    const keyboard = await this.driver.getKeyboardBounds?.();
+    return keyboard ? containsPoint(keyboard, centerOf(node.bounds)) : false;
+  }
+
   /** Read the element's current value from the latest hierarchy, '' if absent. */
   private async _currentValue(): Promise<string> {
     const roots = await this.driver.getViewHierarchy();
@@ -479,6 +486,7 @@ export class Locator {
 
     let previousBounds: Bounds | null = null;
     let lastReason = 'no matching element found';
+    let coveredSince: number | null = null;
 
     while (true) {
       const roots = await this.driver.getViewHierarchy();
@@ -493,7 +501,22 @@ export class Locator {
       } else {
         // Stability check: bounds haven't changed since last poll
         if (previousBounds && boundsEqual(previousBounds, node.bounds)) {
-          return node;
+          const covered = await this._isUnderKeyboard(node);
+          if (!covered) {
+            return node;
+          }
+          lastReason = 'element found but covered by the keyboard';
+          if (Date.now() >= deadline) {
+            throw new LocatorError(`Locator: ${lastReason} after ${effectiveTimeout}ms`, this.strategy);
+          }
+          coveredSince ??= Date.now();
+          if (Date.now() - coveredSince >= KEYBOARD_CLOSE_GRACE) {
+            await this.driver.hideKeyboard();
+            coveredSince = null;
+            previousBounds = null; // the screen can move when the keyboard goes
+          }
+          await sleep(stabilityDelay);
+          continue;
         }
         previousBounds = { ...node.bounds };
         if (Date.now() >= deadline) {
@@ -566,6 +589,11 @@ function centerOf(bounds: Bounds): { x: number; y: number } {
     x: Math.round(bounds.x + bounds.width / 2),
     y: Math.round(bounds.y + bounds.height / 2),
   };
+}
+
+function containsPoint(bounds: Bounds, point: { x: number; y: number }): boolean {
+  return point.x >= bounds.x && point.x < bounds.x + bounds.width
+    && point.y >= bounds.y && point.y < bounds.y + bounds.height;
 }
 
 function boundsEqual(a: Bounds, b: Bounds): boolean {

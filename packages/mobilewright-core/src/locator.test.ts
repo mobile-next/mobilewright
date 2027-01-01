@@ -863,3 +863,50 @@ test.describe('Locator', () => {
     });
   });
 });
+
+test.describe('target under the software keyboard', () => {
+  const KEYBOARD = { x: 0, y: 500, width: 400, height: 300 };
+  const button = (y: number) => node({ type: 'Button', identifier: 'save', bounds: { x: 0, y, width: 400, height: 40 } });
+
+  function driverWithKeyboard(targetY: number, isOpen: () => boolean) {
+    const driver = createMockDriver([button(targetY)]);
+    let hidden = false;
+    const events: string[] = [];
+    driver.isKeyboardVisible = async () => isOpen() && !hidden;
+    driver.getKeyboardBounds = async () => (isOpen() && !hidden ? KEYBOARD : null);
+    driver.hideKeyboard = async () => {
+      hidden = true;
+      events.push('hide');
+    };
+    driver.tap = async () => {
+      events.push(isOpen() && !hidden ? 'tap with keyboard' : 'tap');
+    };
+    return { driver, events };
+  }
+
+  test('hides a keyboard that covers the target, then taps', async () => {
+    const { driver, events } = driverWithKeyboard(600, () => true);
+    await new Locator(driver, { kind: 'testId', value: 'save' }).tap();
+    expect(events).toEqual(['hide', 'tap']);
+  });
+
+  test('waits for a closing keyboard without pressing back', async () => {
+    const start = Date.now();
+    const { driver, events } = driverWithKeyboard(600, () => Date.now() - start < 250);
+    await new Locator(driver, { kind: 'testId', value: 'save' }).tap();
+    expect(events).toEqual(['tap']);
+  });
+
+  test('leaves the keyboard open when the target is above it', async () => {
+    const { driver, events } = driverWithKeyboard(100, () => true);
+    await new Locator(driver, { kind: 'testId', value: 'save' }).tap();
+    expect(events).toEqual(['tap with keyboard']);
+  });
+
+  test('reports a keyboard that stays over the target', async () => {
+    const { driver, events } = driverWithKeyboard(600, () => true);
+    await expect(new Locator(driver, { kind: 'testId', value: 'save' }).tap({ timeout: 200 }))
+      .rejects.toThrow('covered by the keyboard');
+    expect(events).toEqual([]);
+  });
+});

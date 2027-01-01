@@ -2,10 +2,12 @@ import createDebug from 'debug';
 import { execFileSync } from 'node:child_process';
 import { existsSync, openSync, readSync, closeSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type {
   AllocatedDevice,
   AllocationCriteria,
   AppInfo,
+  Bounds,
   ConnectionConfig,
   DeviceInfo,
   DeviceSettings,
@@ -68,11 +70,15 @@ interface MobilecliElement {
   selected?: boolean;
   checked?: boolean;
   focused?: boolean;
+  clickable?: boolean;
 }
 
 // The first hide in an app injects an agent, which can be slow. This matches
 // the write deadline mobilecli gives the method.
 const HIDE_KEYBOARD_TIMEOUT_MS = 60_000;
+
+const KEYBOARD_OPEN_TIMEOUT_MS = 300;
+const KEYBOARD_POLL_INTERVAL_MS = 50;
 
 interface MobilecliKeyboardStatusResponse {
   visible: boolean;
@@ -160,6 +166,28 @@ function elementToViewNode(el: MobilecliElement): ViewNode {
     bounds,
     children: el.children?.map(elementToViewNode) ?? [],
     raw: { ...el },
+  };
+}
+
+function flattenElements(elements: MobilecliElement[]): MobilecliElement[] {
+  return elements.flatMap((el) => [el, ...flattenElements(el.children ?? [])]);
+}
+
+function elementKey(el: MobilecliElement): string {
+  return JSON.stringify([el.type, el.identifier, el.label, el.text, el.rect]);
+}
+
+function unionOf(rects: Bounds[]): Bounds | null {
+  if (rects.length === 0) {
+    return null;
+  }
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  return {
+    x,
+    y,
+    width: Math.max(...rects.map((r) => r.x + r.width)) - x,
+    height: Math.max(...rects.map((r) => r.y + r.height)) - y,
   };
 }
 
@@ -405,6 +433,22 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
     // mobilecli sets the text through accessibility on Android, which doesn't race a Compose
     // TextField moving its cursor after focus; on iOS it presses the HID clear key, then types
     await this.call('device.io.fill', { text });
+    if (this.requireSession().platform === 'android') {
+      await this.waitForKeyboardToOpen();
+    }
+  }
+
+  /**
+   * The keyboard opens a moment after the field gets focus. Without this wait the next
+   * action can look for a keyboard too early, then tap just as it slides over the target.
+   */
+  private async waitForKeyboardToOpen(): Promise<void> {
+    const deadline = Date.now() + KEYBOARD_OPEN_TIMEOUT_MS;
+    let visible = await this.isKeyboardVisible();
+    while (!visible && Date.now() < deadline) {
+      await sleep(KEYBOARD_POLL_INTERVAL_MS);
+      visible = await this.isKeyboardVisible();
+    }
   }
 
   async swipe(direction: SwipeDirection, opts?: SwipeOptions): Promise<void> {
@@ -452,6 +496,24 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   async hideKeyboard(): Promise<void> {
     await this.call('device.io.keyboard.hide', undefined, HIDE_KEYBOARD_TIMEOUT_MS);
+  }
+
+  async getKeyboardBounds(): Promise<Bounds | null> {
+    if (this.requireSession().platform !== 'android') {
+      return null;
+    }
+    const visible = await this.isKeyboardVisible();
+    if (!visible) {
+      return null;
+    }
+    // Android's keyboard window reports the whole screen as its bounds, so measure the keys instead:
+    // they are the clickable elements that only the full dump has.
+    const app = await this.call<MobilecliUIDumpResponse>('device.dump.ui');
+    const full = await this.call<MobilecliUIDumpResponse>('device.dump.ui', { full: true });
+    const appElements = new Set(flattenElements(app.elements ?? []).map(elementKey));
+    const keys = flattenElements(full.elements ?? []).filter((el) =>
+      el.clickable && el.rect && !el.identifier?.startsWith('com.android.systemui') && !appElements.has(elementKey(el)));
+    return unionOf(keys.map((el) => el.rect!));
   }
 
   // ─── Screen Operations ───────────────────────────────────────
