@@ -368,6 +368,52 @@ test.describe('queryAll with iOS nested duplicates', () => {
     expect(results.map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
   });
 
+  test.describe('and() / or() when one side is a chain that finds the copy', () => {
+    const button: LocatorStrategy = { kind: 'role', value: 'button' };
+    const linkInView: LocatorStrategy = {
+      kind: 'chain',
+      parent: { kind: 'testId', value: 'b_link' },
+      child: { kind: 'text', value: 'Link', exact: true },
+    };
+
+    test('and() matches the element, whichever side the chain is on', () => {
+      expect(queryAll(iosTree, { kind: 'and', left: linkInView, right: button })).toHaveLength(1);
+      expect(queryAll(iosTree, { kind: 'and', left: button, right: linkInView })).toHaveLength(1);
+    });
+
+    test('and() does not match a different element', () => {
+      const timer: LocatorStrategy = { kind: 'testId', value: 'b_timer' };
+      expect(queryAll(iosTree, { kind: 'and', left: linkInView, right: timer })).toHaveLength(0);
+    });
+
+    test('or() counts the element once, as the view', () => {
+      const view: LocatorStrategy = { kind: 'testId', value: 'b_link' };
+      const results = queryAll(iosTree, { kind: 'or', left: linkInView, right: view });
+      expect(results).toHaveLength(1);
+      expect(results[0].children).toHaveLength(1);
+    });
+
+    test('and() and or() count each element once through the bounds fallback', () => {
+      const chips: LocatorStrategy = { kind: 'testId', value: 'b_chips' };
+      const timer: LocatorStrategy = { kind: 'text', value: 'Timer', exact: true };
+      const both = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'and', left: button, right: timer } });
+      expect(both.map((match) => match.label)).toEqual(['Timer']);
+      const either = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'or', left: button, right: timer } });
+      expect(either.map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
+      const viewAndCopy = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'and', left: linkInView, right: button } });
+      expect(viewAndCopy.map((match) => match.label)).toEqual(['Link']);
+    });
+  });
+
+  test('and() and or() keep a plain wrapper apart from the view it holds', () => {
+    const bounds = { x: 0, y: 0, width: 100, height: 40 };
+    const tree: ViewNode[] = [node({ type: 'Other', bounds, children: [node({ type: 'Other', placeholder: 'inner', bounds })] })];
+    const other: LocatorStrategy = { kind: 'type', value: 'Other' };
+    const inner: LocatorStrategy = { kind: 'placeholder', value: 'inner' };
+    expect(queryAll(tree, { kind: 'and', left: other, right: inner })).toEqual([tree[0].children[0]]);
+    expect(queryAll(tree, { kind: 'or', left: other, right: inner })).toHaveLength(2);
+  });
+
   test('keeps a child with its own key or resource id', () => {
     const shared = { type: 'Text', label: 'Save', bounds: { x: 0, y: 0, width: 100, height: 40 } };
     const text: LocatorStrategy = { kind: 'text', value: 'Save', exact: true };

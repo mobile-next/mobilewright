@@ -38,8 +38,9 @@ export function queryAll(
   }
 
   if (strategy.kind === 'and') {
-    const right = new Set(queryAll(roots, strategy.right));
-    return queryAll(roots, strategy.left).filter((node) => right.has(node));
+    const elementOf = mapToElements(roots);
+    const right = new Set(queryAll(roots, strategy.right).map((node) => elementOf.get(node)));
+    return queryAll(roots, strategy.left).filter((node) => right.has(elementOf.get(node)));
   }
 
   if (strategy.kind === 'or') {
@@ -47,8 +48,14 @@ export function queryAll(
       ...queryAll(roots, strategy.left),
       ...queryAll(roots, strategy.right),
     ]);
-    // Return in document order, with duplicates removed
-    return flattenNodes(roots).filter((node) => matched.has(node));
+    // Return in document order, with each element once: the map lists a view before its nested copies
+    const results = new Map<ViewNode, ViewNode>();
+    for (const [node, element] of mapToElements(roots)) {
+      if (matched.has(node) && !results.has(element)) {
+        results.set(element, node);
+      }
+    }
+    return [...results.values()];
   }
 
   if (strategy.kind === 'filter') {
@@ -100,6 +107,29 @@ function markCounted(node: ViewNode, counted: Set<ViewNode>): void {
       markCounted(child, counted);
     }
   }
+}
+
+/**
+ * Maps every node, in document order, to the node that stands for its element: a nested copy to
+ * the outermost view it copies, any other node to itself. One side of and() / or() can find the
+ * view while the other, a chain from that view, finds the copy.
+ */
+function mapToElements(roots: ViewNode[]): Map<ViewNode, ViewNode> {
+  const elementOf = new Map<ViewNode, ViewNode>();
+  const visit = (node: ViewNode, element: ViewNode): void => {
+    // A chain's bounds fallback also lists descendants as roots; keep what their ancestor gave them
+    if (elementOf.has(node)) {
+      return;
+    }
+    elementOf.set(node, element);
+    for (const child of node.children) {
+      visit(child, isNestedCopy(child, node) ? element : child);
+    }
+  };
+  for (const root of roots) {
+    visit(root, root);
+  }
+  return elementOf;
 }
 
 /**
