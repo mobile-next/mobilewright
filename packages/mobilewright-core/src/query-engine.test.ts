@@ -368,6 +368,18 @@ test.describe('queryAll with iOS nested duplicates', () => {
     expect(results.map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
   });
 
+  test('keeps a child with its own key or resource id', () => {
+    const shared = { type: 'Text', label: 'Save', bounds: { x: 0, y: 0, width: 100, height: 40 } };
+    const text: LocatorStrategy = { kind: 'text', value: 'Save', exact: true };
+    const inner: LocatorStrategy = { kind: 'testId', value: 'inner' };
+    const keyed = [node({ ...shared, key: 'outer', children: [node({ ...shared, key: 'inner' })] })];
+    const withResourceId = [node({ ...shared, resourceId: 'outer', children: [node({ ...shared, resourceId: 'inner' })] })];
+    for (const tree of [keyed, withResourceId]) {
+      expect(queryAll(tree, text)).toHaveLength(2);
+      expect(queryAll(tree, { kind: 'and', left: text, right: inner })).toHaveLength(1);
+    }
+  });
+
   test('keeps a child that differs in label, bounds, type or identifier', () => {
     const bounds = { x: 0, y: 0, width: 100, height: 40 };
     const tree: ViewNode[] = [

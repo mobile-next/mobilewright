@@ -113,6 +113,8 @@ function isNestedCopy(child: ViewNode, parent: ViewNode): boolean {
     : child.identifier === parent.identifier;
   return (
     sameElement &&
+    (child.key === undefined || child.key === parent.key) &&
+    (child.resourceId === undefined || child.resourceId === parent.resourceId) &&
     child.type === parent.type &&
     child.label === parent.label &&
     child.text === parent.text &&
