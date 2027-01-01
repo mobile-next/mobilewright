@@ -38,8 +38,9 @@ export function queryAll(
   }
 
   if (strategy.kind === 'and') {
-    const right = new Set(queryAll(roots, strategy.right));
-    return queryAll(roots, strategy.left).filter((node) => right.has(node));
+    const elementOf = mapToElements(roots);
+    const right = new Set(queryAll(roots, strategy.right).map((node) => elementOf.get(node)));
+    return queryAll(roots, strategy.left).filter((node) => right.has(elementOf.get(node)));
   }
 
   if (strategy.kind === 'or') {
@@ -47,8 +48,14 @@ export function queryAll(
       ...queryAll(roots, strategy.left),
       ...queryAll(roots, strategy.right),
     ]);
-    // Return in document order, with duplicates removed
-    return flattenNodes(roots).filter((node) => matched.has(node));
+    // Return in document order, with each element once: the map lists a view before its nested copies
+    const results = new Map<ViewNode, ViewNode>();
+    for (const [node, element] of mapToElements(roots)) {
+      if (matched.has(node) && !results.has(element)) {
+        results.set(element, node);
+      }
+    }
+    return [...results.values()];
   }
 
   if (strategy.kind === 'filter') {
@@ -80,12 +87,73 @@ export function queryAll(
   }
 
   const results: ViewNode[] = [];
+  // A chain's bounds fallback passes nodes together with their ancestors, so the walk can reach
+  // a node twice; count each one once, together with its nested copies.
+  const counted = new Set<ViewNode>();
   walkTree(roots, (node) => {
-    if (matchesStrategy(node, strategy)) {
-      results.push(node);
+    if (counted.has(node) || !matchesStrategy(node, strategy)) {
+      return;
     }
+    results.push(node);
+    markCounted(node, counted);
   });
   return results;
+}
+
+function markCounted(node: ViewNode, counted: Set<ViewNode>): void {
+  counted.add(node);
+  for (const child of node.children) {
+    if (isNestedCopy(child, node)) {
+      markCounted(child, counted);
+    }
+  }
+}
+
+/**
+ * Maps every node, in document order, to the node that stands for its element: a nested copy to
+ * the outermost view it copies, any other node to itself. One side of and() / or() can find the
+ * view while the other, a chain from that view, finds the copy.
+ */
+function mapToElements(roots: ViewNode[]): Map<ViewNode, ViewNode> {
+  const elementOf = new Map<ViewNode, ViewNode>();
+  const visit = (node: ViewNode, element: ViewNode): void => {
+    // A chain's bounds fallback also lists descendants as roots; keep what their ancestor gave them
+    if (elementOf.has(node)) {
+      return;
+    }
+    elementOf.set(node, element);
+    for (const child of node.children) {
+      visit(child, isNestedCopy(child, node) ? element : child);
+    }
+  };
+  for (const root of roots) {
+    visit(root, root);
+  }
+  return elementOf;
+}
+
+/**
+ * iOS's snapshot can list one element twice, as seen with React Native views: the element, and
+ * a child with the same type, label and bounds that repeats its identifier or has none. A child
+ * with neither a label nor an identifier is a plain wrapper and stays apart.
+ */
+function isNestedCopy(child: ViewNode, parent: ViewNode): boolean {
+  const sameElement = child.identifier === undefined
+    ? child.label !== undefined
+    : child.identifier === parent.identifier;
+  return (
+    sameElement &&
+    (child.key === undefined || child.key === parent.key) &&
+    (child.resourceId === undefined || child.resourceId === parent.resourceId) &&
+    child.type === parent.type &&
+    child.label === parent.label &&
+    child.text === parent.text &&
+    child.value === parent.value &&
+    child.bounds.x === parent.bounds.x &&
+    child.bounds.y === parent.bounds.y &&
+    child.bounds.width === parent.bounds.width &&
+    child.bounds.height === parent.bounds.height
+  );
 }
 
 function walkTree(

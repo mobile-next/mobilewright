@@ -298,6 +298,160 @@ test.describe('queryAll with flat hierarchy (bounds-based chains)', () => {
   });
 });
 
+test.describe('queryAll with iOS nested duplicates', () => {
+  // mobilecli's iOS dump of a React Native screen lists an accessible view twice: the view, and a
+  // child with the same type, label and bounds that repeats the identifier (buttons, tabs) or has
+  // none (text)
+  function iosPair(overrides: Partial<ViewNode> & { type: string }): ViewNode {
+    const { identifier, ...shared } = overrides;
+    const copyIdentifier = shared.type === 'StaticText' ? undefined : identifier;
+    return node({ ...shared, identifier, children: [node({ ...shared, identifier: copyIdentifier })] });
+  }
+
+  const chips = [
+    iosPair({ type: 'Button', label: 'Link', identifier: 'b_link', bounds: { x: 16, y: 131, width: 45, height: 29 } }),
+    iosPair({ type: 'Button', label: 'Timer', identifier: 'b_timer', bounds: { x: 67, y: 131, width: 55, height: 29 } }),
+    iosPair({ type: 'Button', label: 'Marquee', identifier: 'b_marquee', bounds: { x: 128, y: 131, width: 75, height: 29 } }),
+  ];
+  const iosTree: ViewNode[] = [
+    iosPair({ type: 'StaticText', label: 'Page title', identifier: 'b_title', bounds: { x: 64, y: 73, width: 302, height: 28 } }),
+    // the block that holds the chips, listed without children, so chains into it use bounds
+    node({ type: 'Other', identifier: 'b_chips', bounds: { x: 0, y: 120, width: 430, height: 60 } }),
+    node({
+      type: 'Other',
+      bounds: { x: 0, y: 120, width: 430, height: 800 },
+      // the row lies inside the block, so the bounds fallback lists it and its chips
+      children: [node({ type: 'Other', bounds: { x: 0, y: 125, width: 430, height: 40 }, children: chips })],
+    }),
+    iosPair({ type: 'Other', identifier: 'tab-home', bounds: { x: 0, y: 849, width: 107, height: 44 } }),
+  ];
+
+  test('counts an unlabelled view whose child repeats its identifier once', () => {
+    expect(queryAll(iosTree, { kind: 'testId', value: 'tab-home' })).toHaveLength(1);
+  });
+
+  test('counts a labelled view and its identical child once, as the view', () => {
+    const results = queryAll(iosTree, { kind: 'text', value: 'Page title', exact: true });
+    expect(results).toHaveLength(1);
+    expect(results[0].identifier).toBe('b_title');
+  });
+
+  test('counts a button whose child repeats its identifier once', () => {
+    const results = queryAll(iosTree, { kind: 'testId', value: 'b_link' });
+    expect(results).toHaveLength(1);
+    expect(results[0].children).toHaveLength(1);
+  });
+
+  test('counts N rows of pairs as N, and nth() indexes rows', () => {
+    const buttons: LocatorStrategy = { kind: 'role', value: 'button' };
+    expect(queryAll(iosTree, buttons).map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
+    const second = queryAll(iosTree, { kind: 'nth', parent: buttons, index: 1 });
+    expect(second.map((match) => match.label)).toEqual(['Timer']);
+  });
+
+  test('a chain from the view still finds its child', () => {
+    const results = queryAll(iosTree, {
+      kind: 'chain',
+      parent: { kind: 'testId', value: 'b_link' },
+      child: { kind: 'text', value: 'Link', exact: true },
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0].children).toHaveLength(0);
+  });
+
+  test('a chain through the bounds fallback counts each row once', () => {
+    const results = queryAll(iosTree, {
+      kind: 'chain',
+      parent: { kind: 'testId', value: 'b_chips' },
+      child: { kind: 'role', value: 'button' },
+    });
+    expect(results.map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
+  });
+
+  test.describe('and() / or() when one side is a chain that finds the copy', () => {
+    const button: LocatorStrategy = { kind: 'role', value: 'button' };
+    const linkInView: LocatorStrategy = {
+      kind: 'chain',
+      parent: { kind: 'testId', value: 'b_link' },
+      child: { kind: 'text', value: 'Link', exact: true },
+    };
+
+    test('and() matches the element, whichever side the chain is on', () => {
+      expect(queryAll(iosTree, { kind: 'and', left: linkInView, right: button })).toHaveLength(1);
+      expect(queryAll(iosTree, { kind: 'and', left: button, right: linkInView })).toHaveLength(1);
+    });
+
+    test('and() does not match a different element', () => {
+      const timer: LocatorStrategy = { kind: 'testId', value: 'b_timer' };
+      expect(queryAll(iosTree, { kind: 'and', left: linkInView, right: timer })).toHaveLength(0);
+    });
+
+    test('or() counts the element once, as the view', () => {
+      const view: LocatorStrategy = { kind: 'testId', value: 'b_link' };
+      const results = queryAll(iosTree, { kind: 'or', left: linkInView, right: view });
+      expect(results).toHaveLength(1);
+      expect(results[0].children).toHaveLength(1);
+    });
+
+    test('and() and or() count each element once through the bounds fallback', () => {
+      const chips: LocatorStrategy = { kind: 'testId', value: 'b_chips' };
+      const timer: LocatorStrategy = { kind: 'text', value: 'Timer', exact: true };
+      const both = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'and', left: button, right: timer } });
+      expect(both.map((match) => match.label)).toEqual(['Timer']);
+      const either = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'or', left: button, right: timer } });
+      expect(either.map((match) => match.label)).toEqual(['Link', 'Timer', 'Marquee']);
+      const viewAndCopy = queryAll(iosTree, { kind: 'chain', parent: chips, child: { kind: 'and', left: linkInView, right: button } });
+      expect(viewAndCopy.map((match) => match.label)).toEqual(['Link']);
+    });
+  });
+
+  test('and() and or() keep a plain wrapper apart from the view it holds', () => {
+    const bounds = { x: 0, y: 0, width: 100, height: 40 };
+    const tree: ViewNode[] = [node({ type: 'Other', bounds, children: [node({ type: 'Other', placeholder: 'inner', bounds })] })];
+    const other: LocatorStrategy = { kind: 'type', value: 'Other' };
+    const inner: LocatorStrategy = { kind: 'placeholder', value: 'inner' };
+    expect(queryAll(tree, { kind: 'and', left: other, right: inner })).toEqual([tree[0].children[0]]);
+    expect(queryAll(tree, { kind: 'or', left: other, right: inner })).toHaveLength(2);
+  });
+
+  test('keeps a child with its own key or resource id', () => {
+    const shared = { type: 'Text', label: 'Save', bounds: { x: 0, y: 0, width: 100, height: 40 } };
+    const text: LocatorStrategy = { kind: 'text', value: 'Save', exact: true };
+    const inner: LocatorStrategy = { kind: 'testId', value: 'inner' };
+    const keyed = [node({ ...shared, key: 'outer', children: [node({ ...shared, key: 'inner' })] })];
+    const withResourceId = [node({ ...shared, resourceId: 'outer', children: [node({ ...shared, resourceId: 'inner' })] })];
+    for (const tree of [keyed, withResourceId]) {
+      expect(queryAll(tree, text)).toHaveLength(2);
+      expect(queryAll(tree, { kind: 'and', left: text, right: inner })).toHaveLength(1);
+    }
+  });
+
+  test('keeps a child that differs in label, bounds, type or identifier', () => {
+    const bounds = { x: 0, y: 0, width: 100, height: 40 };
+    const tree: ViewNode[] = [
+      node({ type: 'Button', label: 'Save', bounds, children: [node({ type: 'Button', label: 'Save draft', bounds })] }),
+      node({ type: 'Button', label: 'Save', bounds, children: [node({ type: 'Button', label: 'Save', bounds: { ...bounds, width: 90 } })] }),
+      node({ type: 'Other', label: 'Save', bounds, children: [node({ type: 'Button', label: 'Save', bounds })] }),
+      node({ type: 'Button', label: 'Save', bounds, children: [node({ type: 'Button', label: 'Save', identifier: 'inner', bounds })] }),
+    ];
+    expect(queryAll(tree, { kind: 'text', value: 'Save', exact: false })).toHaveLength(8);
+  });
+
+  test('keeps siblings that share type, label and bounds', () => {
+    const bounds = { x: 20, y: 200, width: 300, height: 400 };
+    const stacked: ViewNode[] = [
+      node({ type: 'Other', children: [node({ type: 'Other', label: 'Card', bounds }), node({ type: 'Other', label: 'Card', bounds })] }),
+    ];
+    expect(queryAll(stacked, { kind: 'label', value: 'Card' })).toHaveLength(2);
+  });
+
+  test('keeps nested views at the same bounds that have neither label nor identifier', () => {
+    const bounds = { x: 0, y: 0, width: 390, height: 844 };
+    const wrappers: ViewNode[] = [node({ type: 'Other', bounds, children: [node({ type: 'Other', bounds })] })];
+    expect(queryAll(wrappers, { kind: 'type', value: 'Other' })).toHaveLength(2);
+  });
+});
+
 test.describe('React Native Android role mapping', () => {
   const rnTree: ViewNode[] = [
     node({
