@@ -43,6 +43,10 @@ export class Screen {
   private dialogHandlers: DialogHandler[] = [];
   // key of the dialog last reported, so each dialog fires 'dialog' once rather than on every poll
   private lastDialogKey: string | undefined;
+  // counts changes of lastDialogKey, so that a tap or a read never drops a key set after it started
+  private dialogKeyChanges = 0;
+  // counts taps on dialog buttons, so a poll can tell that the screen it read is from before the latest one
+  private dialogTaps = 0;
 
   constructor(
     private readonly rawDriver: MobilewrightDriver,
@@ -65,9 +69,17 @@ export class Screen {
     this.dialogDriver = new Proxy(rawDriver, {
       get: (target, prop) => {
         if (prop === 'tap') {
-          return (x: number, y: number) => {
-            this.lastDialogKey = undefined;
-            return target.tap(x, y);
+          return async (x: number, y: number) => {
+            const keyChangesBeforeTap = this.dialogKeyChanges;
+            try {
+              await target.tap(x, y);
+            } finally {
+              // another poll may have reported the next dialog already; that one keeps its key
+              if (this.dialogKeyChanges === keyChangesBeforeTap) {
+                this.setLastDialogKey(undefined);
+              }
+              this.dialogTaps++;
+            }
           };
         }
         const value = Reflect.get(target, prop, target);
@@ -135,20 +147,35 @@ export class Screen {
   }
 
   private async viewTreeHandlingDialogs(): Promise<ViewNode[]> {
+    const dialogTapsBeforeRead = this.dialogTaps;
+    const keyChangesBeforeRead = this.dialogKeyChanges;
     const roots = await this.rawDriver.getViewHierarchy();
     if (this.dialogHandlers.length === 0) {
       return roots;
     }
     const dialog = findDialog(roots, this.dialogDriver);
-    if (dialog?.key === this.lastDialogKey) {
-      return roots;
-    }
-    this.lastDialogKey = dialog?.key;
     if (!dialog) {
+      // another poll may have reported a dialog that opened after this read started; that one keeps its key
+      if (this.dialogKeyChanges === keyChangesBeforeRead) {
+        this.setLastDialogKey(undefined);
+      }
       return roots;
     }
+    if (this.dialogTaps !== dialogTapsBeforeRead) {
+      // a dialog was answered during this read, so what it shows may be gone: read again, without reporting it
+      return this.rawDriver.getViewHierarchy();
+    }
+    if (dialog.key === this.lastDialogKey) {
+      return roots;
+    }
+    this.setLastDialogKey(dialog.key);
     await this.emitDialog(dialog);
     return this.rawDriver.getViewHierarchy();
+  }
+
+  private setLastDialogKey(key: string | undefined): void {
+    this.lastDialogKey = key;
+    this.dialogKeyChanges++;
   }
 
   private async emitDialog(dialog: Dialog): Promise<void> {
