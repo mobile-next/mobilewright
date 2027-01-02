@@ -465,6 +465,74 @@ test.describe('WebLocator.hover()', () => {
   });
 });
 
+test.describe('focus() and scrollIntoViewIfNeeded() wait for attachment, not visibility', () => {
+  test.describe.configure({ mode: 'parallel' });
+
+  // Runs the in-page scripts against a page with one hidden element, which
+  // `lookUp` returns, withholds or throws for on each query. `actions` lists
+  // what was called on the element.
+  function sessionWithHiddenElement(lookUp: (query: number) => 'present' | 'missing') {
+    const actions: string[] = [];
+    let queries = 0;
+    const element = {
+      focus: () => { actions.push('focus'); },
+      scrollIntoView: () => { actions.push('scrollIntoViewIfNeeded'); },
+    };
+    const engine = {
+      parseSelector: (selector: string) => selector,
+      querySelector: () => lookUp(++queries) === 'present' ? element : undefined,
+      elementState: () => ({ matches: false }),
+    };
+    const session: WebViewSession = {
+      ...fakeWebViewSession().session,
+      evaluate: async <T>(expr: string): Promise<T> =>
+        new Function('window', 'document', `return ${expr}`)({ __mwInjected: engine }, {}) as T,
+    };
+    return { session, actions, queryCount: () => queries };
+  }
+
+  for (const method of ['focus', 'scrollIntoViewIfNeeded'] as const) {
+    test(`${method}() waits for an element that is added later`, async () => {
+      const { session, actions } = sessionWithHiddenElement(query => query > 2 ? 'present' : 'missing');
+      await new WebLocator(session, '#late')[method]();
+      playwrightExpect(actions).toEqual([method]);
+    });
+
+    test(`${method}() acts on a hidden element without waiting for it to show`, async () => {
+      const { session, actions } = sessionWithHiddenElement(() => 'present');
+      const start = Date.now();
+      await new WebLocator(session, '#hidden')[method]();
+      playwrightExpect(actions).toEqual([method]);
+      playwrightExpect(Date.now() - start).toBeLessThan(1_000);
+    });
+
+    test(`${method}() fails after the default timeout when the element never appears`, async () => {
+      const { session, actions } = sessionWithHiddenElement(() => 'missing');
+      const start = Date.now();
+      await playwrightExpect(new WebLocator(session, '#nope')[method]()).rejects.toThrow(`locator.${method}(): element not found`);
+      playwrightExpect(Date.now() - start).toBeGreaterThanOrEqual(5_000);
+      playwrightExpect(actions).toEqual([]);
+    });
+
+    test(`${method}() reports why the lookup fails, not only that it timed out`, async () => {
+      const { session, actions } = sessionWithHiddenElement(() => {
+        throw new Error('cannot enter cross-origin iframe #ad; only same-origin iframes are supported');
+      });
+      await playwrightExpect(new WebLocator(session, '#pay')[method]()).rejects.toThrow(/cannot enter cross-origin iframe #ad/);
+      playwrightExpect(actions).toEqual([]);
+    });
+
+    test(`${method}() fails at once when the selector matches several elements`, async () => {
+      const { session, actions, queryCount } = sessionWithHiddenElement(() => {
+        throw new Error('strict mode violation: "input" resolved to 2 elements');
+      });
+      await playwrightExpect(new WebLocator(session, 'input')[method]()).rejects.toThrow(/strict mode violation/);
+      playwrightExpect(queryCount()).toBe(1);
+      playwrightExpect(actions).toEqual([]);
+    });
+  }
+});
+
 // ─── getText / getValue aliases ───────────────────────────────
 
 test.describe('getText() and getValue() aliases', () => {

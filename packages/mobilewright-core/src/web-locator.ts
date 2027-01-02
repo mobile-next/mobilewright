@@ -175,6 +175,13 @@ export class MobileWebViewLocator {
     );
   }
 
+  // actOnFirst(), after waiting for the element to be attached. It runs even when
+  // the wait times out: its error gives the cause, such as an invalid selector.
+  private async actOnceAttached(action: string, what: string): Promise<void> {
+    await this.pollBoolean(`Boolean(${this.firstEl()})`, DEFAULT_TIMEOUT, 'attached');
+    await this.actOnFirst(action, what);
+  }
+
   // Poll a boolean predicate, retrying until true or timeout. timeout 0 checks
   // once. Transient errors (missing element, mid-navigation) count as false, but
   // strict-mode violations propagate — matching Playwright's isVisible.
@@ -467,7 +474,7 @@ export class MobileWebViewLocator {
 
   async focus(): Promise<void> {
     return this._step('Focus', async () => {
-      await this.actOnFirst('el.focus();', 'locator.focus()');
+      await this.actOnceAttached('el.focus();', 'locator.focus()');
     });
   }
 
@@ -480,7 +487,7 @@ export class MobileWebViewLocator {
 
   async scrollIntoViewIfNeeded(): Promise<void> {
     return this._step('Scroll into view', async () => {
-      await this.actOnFirst('el.scrollIntoView({ block: "nearest" });', 'locator.scrollIntoViewIfNeeded()');
+      await this.actOnceAttached('el.scrollIntoView({ block: "nearest" });', 'locator.scrollIntoViewIfNeeded()');
     });
   }
 
