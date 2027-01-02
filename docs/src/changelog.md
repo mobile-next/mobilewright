@@ -7,7 +7,7 @@ hide_table_of_contents: true
 
 # Changelog
 
-## [1.6.1] (2027-01-02)
+## [1.7.0] (2027-01-02)
 * BREAK: React Native elements offset might have moved due to a de-duplication bug fix ([#496](https://github.com/mobile-next/mobilewright/pull/496))
 * Feat(skills): Maestro migration guide and the mobilewright-migrate-from-maestro skill, and better mappings in the mobilewright-migrate-from-appium skill ([#575](https://github.com/mobile-next/mobilewright/pull/575), [#579](https://github.com/mobile-next/mobilewright/pull/579))
 * Fix: steps in reports name what they acted on: `Tap` with `getByText('Sign in')`, instead of `locator.tap()` ([#587](https://github.com/mobile-next/mobilewright/pull/587))
