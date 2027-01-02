@@ -4,7 +4,7 @@ declare module 'playwright/lib/common' {
       configFile: string | undefined,
       overrides?: Record<string, unknown>,
       ignoreDeps?: boolean,
-    ): Promise<unknown>;
+    ): Promise<{ config: { reporter: Array<[string] | [string, unknown]> } }>;
     export function loadEmptyConfigForMergeReports(): Promise<unknown>;
   }
 }
