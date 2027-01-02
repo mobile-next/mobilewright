@@ -5,9 +5,8 @@ import type { DeviceInfo } from '@mobilewright/protocol';
 const debug = createDebug('mw:driver-mobilecli');
 
 /**
- * Device IDs whose agent has already been verified in this process. connect()
- * runs once per test, but the agent doesn't come and go during a run, so the
- * `mobilecli agent status` subprocess only needs to be spawned once per device.
+ * Device IDs whose agent has already been verified in this process. The agent doesn't come
+ * and go during a run, so once it was seen on a device it is not looked for there again.
  */
 const agentVerified = new Set<string>();
 
@@ -18,6 +17,30 @@ interface MobilecliAgentStatusResponse {
     message?: string;
     agent?: { version: string; bundleId: string };
   };
+}
+
+/**
+ * Whether a failed command failed because the agent is not on the device. mobilecli says so on
+ * iOS: "failed to start agent on device <id>: agent is not installed, use '...' to install it".
+ * Android has no agent to install.
+ */
+export function isAgentMissingError(err: unknown): boolean {
+  // Both parts: mobilecli fails this way before it runs the command, so the command is safe to
+  // send again. "agent is not installed" alone could be text an app or a web page produced.
+  return err instanceof Error && /failed to start agent on device .*agent is not installed/is.test(err.message);
+}
+
+/** The agent is not on the device and could not be put there; the message says what to do. */
+export class AgentNotInstalledError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AgentNotInstalledError';
+  }
+}
+
+/** Forget that the agent was seen on a device, after mobilecli reported it missing there. */
+export function forgetVerifiedAgent(deviceId: string): void {
+  agentVerified.delete(deviceId);
 }
 
 /**
@@ -41,12 +64,12 @@ export function ensureAgentInstalled(binary: string, device: DeviceInfo): void {
     debug('agent install output: %s', installOutput.trim());
     const verifyResponse = readAgentStatus(binary, device.id);
     if (verifyResponse.status !== 'ok') {
-      throw new Error(`agent install failed on ${device.type} ${device.id}: ${verifyResponse.data?.message ?? 'unknown error'}`);
+      throw new AgentNotInstalledError(`agent install failed on ${device.type} ${device.id}: ${verifyResponse.data?.message ?? 'unknown error'}`);
     }
     agentVerified.add(device.id);
     return;
   }
-  throw new Error(`agent not installed, run \`npx mobilewright install --device ${device.id}\` to get started`);
+  throw new AgentNotInstalledError(`agent not installed, run \`npx mobilewright install --device ${device.id}\` to get started`);
 }
 
 /**

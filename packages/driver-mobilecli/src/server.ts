@@ -8,7 +8,8 @@ const debug = createDebug('mw:driver-mobilecli');
 
 const HEALTH_CHECK_TIMEOUT = 5_000;
 const SERVER_START_TIMEOUT = 10_000;
-const SERVER_POLL_INTERVAL = 500;
+// The server is usually up within a few hundred ms of being spawned; a longer wait is spent on every cold connect.
+const SERVER_POLL_INTERVAL = 100;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -73,6 +74,8 @@ export async function startMobilecliServer(opts?: {
   const deadline = Date.now() + SERVER_START_TIMEOUT;
 
   while (Date.now() < deadline) {
+    // Wait before the first check too: the process was spawned a moment ago and cannot be listening yet.
+    await sleep(SERVER_POLL_INTERVAL);
     if (spawnFailure) {
       throw spawnFailure;
     }
@@ -88,7 +91,6 @@ export async function startMobilecliServer(opts?: {
         },
       };
     }
-    await sleep(SERVER_POLL_INTERVAL);
   }
 
   if (spawnFailure) {
