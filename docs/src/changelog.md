@@ -7,6 +7,18 @@ hide_table_of_contents: true
 
 # Changelog
 
+## [1.6.1] (2027-01-02)
+* BREAK: React Native elements offset might have moved due to a de-duplication bug fix ([#496](https://github.com/mobile-next/mobilewright/pull/496))
+* Feat(skills): Maestro migration guide and the mobilewright-migrate-from-maestro skill, and better mappings in the mobilewright-migrate-from-appium skill ([#575](https://github.com/mobile-next/mobilewright/pull/575), [#579](https://github.com/mobile-next/mobilewright/pull/579))
+* Fix: steps in reports name what they acted on: `Tap` with `getByText('Sign in')`, instead of `locator.tap()` ([#587](https://github.com/mobile-next/mobilewright/pull/587))
+* Fix(iOS): `count()`, `toHaveCount()`, `all()` and `nth()` count an element once. Most React Native elements were counted twice ([#496](https://github.com/mobile-next/mobilewright/pull/496)), thanks to [@anshulsingh1210](https://github.com/anshulsingh1210)
+* Fix(driver-mobilenext): a report uploaded to Mobile Next shows each step's own source line, also with a `beforeEach` hook, several projects or `repeatEach` ([#585](https://github.com/mobile-next/mobilewright/pull/585))
+* Fix(Android): an Android 11 emulator is listed under its AVD name, as newer ones are. If your `deviceId` is its adb serial, such as `emulator-5554`, change it to the AVD name ([mobilecli#750](https://github.com/mobile-next/mobilecli/pull/750)), reported by [@YichengQiao](https://github.com/YichengQiao), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Fix(Android): typed text can have `\b` and `\x7F` anywhere, which press Backspace and forward delete. Text such as `hello\b\b` failed before ([mobilecli#782](https://github.com/mobile-next/mobilecli/pull/782))
+* Fix(iOS): pressing the `forwarddelete` key deletes the character after the cursor. Needs the new agent, run `npx mobilewright install` ([mobilecli#685](https://github.com/mobile-next/mobilecli/pull/685)), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Perf(iOS): pressing many keys in a row is faster, 16 backspaces take under a second instead of more than 5. Needs the new agent ([mobilecli#686](https://github.com/mobile-next/mobilecli/pull/686)), thanks to [@wswebcreation](https://github.com/wswebcreation)
+* Chore: upgrade mobilecli to 1.0.33, and `ws` to fix a high severity advisory ([#589](https://github.com/mobile-next/mobilewright/pull/589))
+
 ## [1.6.0] (2026-12-29)
 * Feat: network interception. `device.route()` lets a test decide what the app's HTTP and HTTPS requests get back, on iOS and Android, with the API of Playwright's `route()`. It needs no proxy, no certificate and no change to the app, only a debug build that uses `URLSession` or OkHttp. It works on local devices and on Mobile Next cloud devices. See the [Network Interception guide](https://mobilewright.dev/docs/guides/network-interception) ([#568](https://github.com/mobile-next/mobilewright/pull/568)), requested by [@rakeshkarkare](https://github.com/rakeshkarkare)
 * Feat: mock a response with `route.fulfill()`, from JSON, text or a file, with any status and headers. Test an empty list, a sold-out item or a server error without a special backend ([#568](https://github.com/mobile-next/mobilewright/pull/568))
