@@ -57,6 +57,7 @@ export class Locator {
   }
 
   _stepFn: StepFn | null = null;
+  private idleWait = true;
 
   constructor(
     protected readonly driver: MobilewrightDriver,
@@ -155,12 +156,12 @@ export class Locator {
   }
 
   async count(): Promise<number> {
-    const roots = await this.driver.getViewHierarchy();
+    const roots = await this.readTree();
     return queryAll(roots, this.strategy).length;
   }
 
   async all(): Promise<Locator[]> {
-    const roots = await this.driver.getViewHierarchy();
+    const roots = await this.readTree();
     const matches = queryAll(roots, this.strategy);
     return matches.map((_, i) => {
       const loc = new Locator(
@@ -235,7 +236,7 @@ export class Locator {
 
     const deadline = started + effectiveTimeout;
     while (true) {
-      const roots = await this.driver.getViewHierarchy();
+      const roots = await this.readTree();
       const current = queryAll(roots, this.strategy)[0];
       if (current) {
         const currentControl = checkableControlOf(current) ?? current;
@@ -280,7 +281,7 @@ export class Locator {
 
   /** Read the element's current value from the latest hierarchy, '' if absent. */
   private async _currentValue(): Promise<string> {
-    const roots = await this.driver.getViewHierarchy();
+    const roots = await this.readTree();
     return queryAll(roots, this.strategy)[0]?.value ?? '';
   }
 
@@ -307,7 +308,7 @@ export class Locator {
       const POST_SWIPE_SETTLE = 200;
 
       for (let i = 0; i < maxSwipes; i++) {
-        const roots = await this.driver.getViewHierarchy();
+        const roots = await this.readTree();
         const node = queryAll(roots, this.strategy)[0] ?? null;
 
         if (node && isWithinViewport(node.bounds, screenSize)) {
@@ -431,6 +432,21 @@ export class Locator {
 
   // ─── Internal resolution ─────────────────────────────────────
 
+  private readTree(): Promise<ViewNode[]> {
+    return this.driver.getViewHierarchy(this.idleWait ? undefined : { idleWindow: 0 });
+  }
+
+  /**
+   * This locator, reading the screen without waiting for it to be quiet. Only for a
+   * caller that retries until it finds something: a single read, or a check that
+   * something is absent, could be answered before the app has reacted. Internal.
+   */
+  _withoutIdleWait(): Locator {
+    const loc = this.withStrategy(this.strategy);
+    loc.idleWait = false;
+    return loc;
+  }
+
   /** Wait for a visible node and return it. Used by getText, screenshot. */
   private async resolveVisible(timeout?: number): Promise<ViewNode> {
     const node = await this.pollUntilState('visible', timeout);
@@ -447,7 +463,7 @@ export class Locator {
     const deadline = Date.now() + effectiveTimeout;
 
     while (true) {
-      const roots = await this.driver.getViewHierarchy();
+      const roots = await this.readTree();
       const node = queryAll(roots, this.strategy)[0] ?? null;
 
       if (checkState(node, state)) {
@@ -481,7 +497,7 @@ export class Locator {
     let lastReason = 'no matching element found';
 
     while (true) {
-      const roots = await this.driver.getViewHierarchy();
+      const roots = await this.readTree();
       const node = queryAll(roots, this.strategy)[0];
 
       if (!node) {
@@ -520,7 +536,7 @@ export class Locator {
       this.options.pollInterval ?? DEFAULT_POLL_INTERVAL;
 
     do {
-      const roots = await this.driver.getViewHierarchy();
+      const roots = await this.readTree();
       const matches = queryAll(roots, this.strategy);
       if (matches.length > 0) {
         return matches[0];

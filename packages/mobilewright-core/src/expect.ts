@@ -363,6 +363,7 @@ interface LocatorLike {
   count(): Promise<number>;
   expectTimeout?: number;
   _stepFn?: StepFn | null;
+  _withoutIdleWait?(): LocatorLike;
 }
 
 // The locator an assertion is about, for the step's subtitle. Test doubles that do not
@@ -423,6 +424,13 @@ class LocatorAssertions {
     return new LocatorAssertions(this.locator, !this.negated);
   }
 
+  // For matchers that wait for something to appear: they retry until it does, so they
+  // need not wait for a quiet screen first. A negated matcher does, as it would pass
+  // before the app has reacted; so do toBeHidden, toBeDisabled, toBeEmpty and toHaveCount.
+  private get appearing(): LocatorLike {
+    return this.negated ? this.locator : this.locator._withoutIdleWait?.() ?? this.locator;
+  }
+
   private assertionTimeout(opts?: ExpectOptions): number {
     return opts?.timeout ?? this.locator.expectTimeout ?? DEFAULT_TIMEOUT;
   }
@@ -433,7 +441,8 @@ class LocatorAssertions {
 
   async toBeVisible(opts?: ExpectOptions): Promise<void> {
     return this._wrapAssertion('toBeVisible', async () => {
-      await this.assertBoolean('visible', () => this.locator.isVisible({ timeout: 0 }), opts);
+      const locator = this.appearing;
+      await this.assertBoolean('visible', () => locator.isVisible({ timeout: 0 }), opts);
     });
   }
 
@@ -486,9 +495,10 @@ class LocatorAssertions {
     expected: boolean,
     opts?: ExpectOptions,
   ): Promise<void> {
+    const locator = expected ? this.appearing : this.locator;
     let last: boolean | null = null;
     await this.retryAssertion(
-      async () => { last = await this.locator._resolveState(state); return last; },
+      async () => { last = await locator._resolveState(state); return last; },
       (value) => {
         if (value === null) {
           return false;
@@ -558,17 +568,18 @@ class LocatorAssertions {
   }
 
   async toHaveValue(expected: string | RegExp, opts?: ExpectOptions): Promise<void> {
-    return this._wrapAssertion('toHaveValue', () =>
-      this.assertStringMatch(
-        () => this.locator.getValue({ timeout: 0 }),
+    return this._wrapAssertion('toHaveValue', () => {
+      const locator = this.appearing;
+      return this.assertStringMatch(
+        () => locator.getValue({ timeout: 0 }),
         (value) => expected instanceof RegExp ? expected.test(value) : value === expected,
         `Expected element to have value "${expected}", but no matching element was found`,
         (value) => this.negated
           ? `Expected element NOT to have value "${expected}", but got "${value}"`
           : `Expected element to have value "${expected}", but got "${value}"`,
         opts,
-      ),
-    );
+      );
+    });
   }
 
   protected async assertBoolean(
@@ -591,8 +602,9 @@ class LocatorAssertions {
     expected: string | RegExp,
     opts?: ExpectOptions,
   ): Promise<void> {
+    const locator = this.appearing;
     await this.assertStringMatch(
-      () => this.locator.getText({ timeout: 0 }),
+      () => locator.getText({ timeout: 0 }),
       predicate,
       `Expected element to have text "${expected}", but no matching element was found`,
       (text) => this.negated

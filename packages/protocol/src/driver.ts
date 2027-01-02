@@ -208,6 +208,15 @@ export interface DeviceAllocator {
   dispose?(): Promise<void>;
 }
 
+export interface ViewHierarchyOptions {
+  /**
+   * How many ms the UI must be quiet before it is read. Left out, the driver waits as
+   * long as it always does; 0 reads at once, for callers that read again until they
+   * find what they want. Drivers that can't choose ignore it.
+   */
+  idleWindow?: number;
+}
+
 /** Connects to and controls a single already-allocated device. */
 export interface MobilewrightSession {
   // Connection
@@ -226,7 +235,7 @@ export interface MobilewrightSession {
 
   // UI hierarchy
   /** Fetch the current on-screen view hierarchy as a forest of nodes. */
-  getViewHierarchy(): Promise<ViewNode[]>;
+  getViewHierarchy(opts?: ViewHierarchyOptions): Promise<ViewNode[]>;
 
   // Input
   /** Tap once at the given screen coordinates. */
