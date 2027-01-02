@@ -30,6 +30,7 @@ import type {
   SwipeDirection,
   SwipeOptions,
   ViewNode,
+  ViewHierarchyOptions,
   WebViewBridge,
 } from '@mobilewright/protocol';
 import { NoDeviceAvailableError, gestureSequenceToTapActions, mobilecliNetworkBridge, mobilecliWebViewBridge, osVersionSatisfies, parseOsVersion, toMobilecliLaunchParams } from '@mobilewright/protocol';
@@ -370,8 +371,10 @@ export class MobilecliDriver implements MobilewrightSession, DeviceAllocator {
 
   // ─── Element Operations ──────────────────────────────────────
 
-  async getViewHierarchy(): Promise<ViewNode[]> {
-    const result = await this.call<MobilecliUIDumpResponse>('device.dump.ui');
+  async getViewHierarchy(opts?: ViewHierarchyOptions): Promise<ViewNode[]> {
+    const result = await this.call<MobilecliUIDumpResponse>('device.dump.ui', {
+      ...(opts?.idleWindow !== undefined && { idleWindow: opts.idleWindow }),
+    });
     return (result.elements ?? []).map(elementToViewNode);
   }
 

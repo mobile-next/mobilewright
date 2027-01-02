@@ -12,6 +12,10 @@ Download the Playground app from
 [github.com/mobile-next/playground/releases/latest](https://github.com/mobile-next/playground/releases/latest)
 and install it on the target device.
 
+The race tests in `src/android/races.test.ts` use a small app of their own, which changes
+the screen a set time after a tap. Build it with `e2e/race-app/build.sh` (needs a JDK and the
+Android SDK); without it they are skipped.
+
 ## Running
 
 ```sh

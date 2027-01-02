@@ -8,6 +8,7 @@ import type {
   SwipeDirection,
   SwipeOptions,
   ViewNode,
+  ViewHierarchyOptions,
 } from '@mobilewright/protocol';
 import { Locator, type LocatorOptions, type StepFn } from './locator.js';
 import { runStep } from './stackTrace.js';
@@ -53,7 +54,7 @@ export class Screen {
     this.driver = new Proxy(rawDriver, {
       get: (target, prop) => {
         if (prop === 'getViewHierarchy') {
-          return () => this.viewTreeHandlingDialogs();
+          return (opts?: ViewHierarchyOptions) => this.viewTreeHandlingDialogs(opts);
         }
         const value = Reflect.get(target, prop, target);
         return typeof value === 'function' ? value.bind(target) : value;
@@ -134,8 +135,8 @@ export class Screen {
     }
   }
 
-  private async viewTreeHandlingDialogs(): Promise<ViewNode[]> {
-    const roots = await this.rawDriver.getViewHierarchy();
+  private async viewTreeHandlingDialogs(opts?: ViewHierarchyOptions): Promise<ViewNode[]> {
+    const roots = await this.rawDriver.getViewHierarchy(opts);
     if (this.dialogHandlers.length === 0) {
       return roots;
     }
@@ -148,7 +149,7 @@ export class Screen {
       return roots;
     }
     await this.emitDialog(dialog);
-    return this.rawDriver.getViewHierarchy();
+    return this.rawDriver.getViewHierarchy(opts);
   }
 
   private async emitDialog(dialog: Dialog): Promise<void> {

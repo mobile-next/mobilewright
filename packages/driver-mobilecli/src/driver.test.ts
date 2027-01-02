@@ -408,6 +408,17 @@ test.describe('MobilecliDriver.getViewHierarchy()', () => {
 
     expect(await driver.getViewHierarchy()).toEqual([]);
   });
+
+  test('asks for an idle window only when it was given one', async () => {
+    const driver = createDriverWithSession({ platform: 'android' });
+    const calls = recordRpc(driver, { 'device.dump.ui': { elements: [] } });
+
+    await driver.getViewHierarchy();
+    await driver.getViewHierarchy({ idleWindow: 0 });
+
+    expect(calls.map((call) => 'idleWindow' in (call.params ?? {}))).toEqual([false, true]);
+    expect(calls[1].params).toMatchObject({ idleWindow: 0 });
+  });
 });
 
 test.describe('MobilecliDriver.applyDeviceSettings()', () => {
