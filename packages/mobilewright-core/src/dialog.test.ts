@@ -305,6 +305,39 @@ test.describe('screen.on(dialog)', () => {
     expect(events).toBe(2);
   });
 
+  test('a prompt polled while its text is typed is not reported again', async () => {
+    const device = createFakeDevice(promptAlert());
+    const screen = new Screen(device.driver);
+    const typeText = device.driver.typeText.bind(device.driver);
+    device.driver.typeText = async (text) => {
+      await screen.getByText('OK').isVisible();
+      await typeText(text);
+    };
+    let events = 0;
+    screen.on('dialog', async (dialog) => {
+      events++;
+      if (events === 1) {
+        await dialog.accept('Jane');
+      }
+    });
+    await screen.getByText('OK').isVisible();
+    expect(events).toBe(1);
+  });
+
+  test('a prompt that opens again after it was accepted with text is reported again', async () => {
+    const device = createFakeDevice(promptAlert());
+    const screen = new Screen(device.driver);
+    let events = 0;
+    screen.on('dialog', async (dialog) => {
+      events++;
+      await dialog.accept('Jane');
+    });
+    await screen.getByText('OK').isVisible();
+    device.show(promptAlert());
+    await screen.getByText('OK').isVisible();
+    expect(events).toBe(2);
+  });
+
   test('off stops reporting dialogs', async () => {
     const screen = new Screen(createFakeDevice(confirmAlert()).driver);
     let events = 0;
