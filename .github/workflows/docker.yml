@@ -1,0 +1,35 @@
+name: Docker
+
+# The image installs the published mobilewright from npm, not the code in this
+# repository, so only a change to the Dockerfile can change the result.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - .github/workflows/docker.yml
+  pull_request:
+    paths:
+      - Dockerfile
+      - .github/workflows/docker.yml
+
+jobs:
+  docker:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: docker build -t mobilewright:ci .
+      - name: Smoke test
+        run: docker run --rm mobilewright:ci help

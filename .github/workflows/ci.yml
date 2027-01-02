@@ -64,22 +64,3 @@ jobs:
             console.log(mobilecli);
             if (mobilecli?.status !== "ok") process.exit(1);
           '
-
-  docker:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            runner: ubuntu-24.04
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-    runs-on: ${{ matrix.runner }}
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v5
-      - name: Build image
-        run: docker build -t mobilewright:ci .
-      - name: Smoke test
-        run: docker run --rm mobilewright:ci help
