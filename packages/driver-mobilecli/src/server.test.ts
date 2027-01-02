@@ -62,6 +62,7 @@ async function msFromReadyToReturn(dir: string, startupMs: number): Promise<numb
 // Servers that take different times to start, so that a slow poll can't pass by
 // looking just after one of them is ready.
 test('startMobilecliServer returns soon after the server is ready, however long it takes to start', async () => {
+  test.skip(process.platform === 'win32', 'fake mobilecli needs a POSIX shebang');
   const dir = mkdtempSync(join(tmpdir(), 'mobilewright-server-'));
   try {
     const waits = await Promise.all([50, 175, 300, 425].map((ms) => msFromReadyToReturn(dir, ms)));
