@@ -8,7 +8,7 @@ const debug = createDebug('mw:driver-mobilecli');
 
 const HEALTH_CHECK_TIMEOUT = 5_000;
 const SERVER_START_TIMEOUT = 10_000;
-const SERVER_POLL_INTERVAL = 500;
+const SERVER_POLL_INTERVAL = 25;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
